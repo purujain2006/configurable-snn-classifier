@@ -403,6 +403,62 @@ class FpgaTarget(unittest.TestCase):
         self.assertFalse(ms.use_fast_input_packets(ctrl))
         self.assertIs(ctrl.input_user, different)
 
+    def test_fast_input_packets_reach_network_run_step(self):
+        """hs_bridge's network.run_step calls the input_user its own module
+        imported by name, and `import hs_bridge.network` hands back the
+        network class (the package re-exports it under the module's name), so
+        swapping only what that import gives missed it and every step still
+        built packets the slow way. The swap must reach the module itself, and
+        the meter must time input packets there too."""
+        import importlib.util
+        import types
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location(
+            "match_simplesim", os.path.join(ROOT, "tools", "match_simplesim.py"))
+        ms = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ms)
+        sent, slow = [], []
+
+        def hs_bridge_input_user(inputs, numAxons, simDump=False, coreID=0, **kw):
+            if simDump:
+                return ms._as_dump(ms.input_packet(sorted(inputs), numAxons, coreID))
+            slow.append(numAxons)
+
+        dma = types.SimpleNamespace(DmaMethodNormal=0,
+                                    dma_dump_write=lambda cmd, n, *rest: sent.append(n))
+        ctrl = types.SimpleNamespace(input_user=hs_bridge_input_user, dmadump=dma)
+        # hs_bridge as installed: the module binds input_user itself, and the
+        # package's `from hs_bridge.api import *` puts the class in its place
+        net_mod = types.ModuleType("hs_bridge.network")
+        net_mod.input_user = hs_bridge_input_user
+        exec("class network:\n"
+             "    def run_step(self, inputs, n):\n"
+             "        input_user(inputs, n, coreID=2)\n", net_mod.__dict__)
+        pkg = types.ModuleType("hs_bridge")
+        pkg.network = net_mod.network
+        with mock.patch.dict(sys.modules, {"hs_bridge": pkg, "hs_bridge.network": net_mod}):
+            import hs_bridge.network as got
+            self.assertIs(got, net_mod.network)         # the class, not the module
+            # what the old swap left: fpga_controller fast, run_step's not
+            only_ctrl = types.SimpleNamespace(input_user=lambda *a, **k: None)
+            self.assertFalse(ms.input_user_in_run_step(only_ctrl))
+            self.assertTrue(ms.use_fast_input_packets(ctrl, got))
+            self.assertTrue(ms.input_user_in_run_step(ctrl))
+            net_mod.network().run_step([9, 1], 300)
+            self.assertEqual((slow, sent), ([], [64 * 3]))
+
+            meter = ms.HostMeter(dma, ctrl)
+            self.assertTrue(meter.time_inputs(ctrl))
+            self.assertFalse(meter.time_inputs(ctrl))  # once
+            self.assertTrue(ms.input_user_in_run_step(ctrl))
+            self.assertTrue(ms.use_fast_input_packets(ctrl))   # still fast after metering
+            net_mod.network().run_step([4], 300)
+            self.assertEqual((slow, meter.calls["write"]), ([], 1))
+            self.assertGreater(meter.input_s, 0.0)
+            h = meter.per_step(1, 1.0)
+            self.assertAlmostEqual(h["other_s"], 1.0 - h["dma_write_s"] - h["input_s"])
+            self.assertIn("input packets", ms.host_line(h))
+
     def test_host_meter_counts_dma_calls_and_what_they_read(self):
         """HostMeter wraps the dmadump module's read and write and hs_bridge's
         spike decoder: per step it reports the calls, their time, and the

@@ -467,13 +467,12 @@ def prepare_card(card):
         import hs_bridge.wrapped_dmadump.dmadump as dd
         ms.use_card(dd, card)
         print(f"FPGA card {card}: every DMA read and write goes to it", flush=True)
-    try:
-        import hs_bridge.network as hsb_network
-    except ImportError:
-        hsb_network = None
-    if ms.use_fast_input_packets(fpga_controller, hsb_network):
+    if ms.use_fast_input_packets(fpga_controller):
+        reached = ms.input_user_in_run_step(fpga_controller)
         print("input packets built with numpy (byte-identical to hs_bridge's input_user, "
-              "checked just now)", flush=True)
+              "checked just now)" + ("" if reached is not False else
+                                     "; WARNING: network.run_step still calls hs_bridge's"),
+              flush=True)
     ms.use_fast_load()
 
 

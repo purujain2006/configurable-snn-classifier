@@ -399,16 +399,49 @@ def _as_dump(pkt):
     return ["".join(f"{int(b):02x}" for b in p[::-1]) for p in pkt.reshape(-1, 64)]
 
 
+def rebind(name, old, new, *places):
+    """Point every binding of function `old` under `name` at `new`: in
+    `places` and in every loaded module. A module that did `from x import f`
+    holds its own binding, which replacing x.f does not change. Returns the
+    names of the modules (or objects) changed."""
+    done = []
+    for place in list(places) + list(sys.modules.values()):
+        try:
+            if place is not None and getattr(place, name, None) is old:
+                setattr(place, name, new)
+                done.append(getattr(place, "__name__", type(place).__name__))
+        except Exception:               # a module that refuses getattr or setattr
+            pass
+    return done
+
+
+def input_user_in_run_step(ctrl):
+    """Whether the input_user hs_bridge's network.run_step calls is ctrl's.
+    run_step looks it up in the hs_bridge.network module (it imported it by
+    name). That module is only in sys.modules: `import hs_bridge.network`
+    gives hs_bridge's network class, which the package's __init__ re-exports
+    under the module's own name. None when that module is not loaded."""
+    mod = sys.modules.get("hs_bridge.network")
+    if mod is None or not hasattr(mod, "input_user"):
+        return None
+    return mod.input_user is getattr(ctrl, "input_user", None)
+
+
 def use_fast_input_packets(ctrl, network=None):
     """Swap hs_bridge's input_user for one that sends input_packet's bytes,
-    in fpga_controller and in hs_bridge.network (which imported it by name).
+    in fpga_controller and every loaded module that imported it by name:
+    hs_bridge.network does, and its network.run_step calls it every step.
+    `network` is one more place to swap it (a module or a namespace).
     First checks, against the installed input_user's own simDump output, that
     the bytes are identical for a few input sets; if they differ it keeps
     the original and says so. Returns True when swapped."""
     import numpy as np
     orig = getattr(ctrl, "input_user", None)
-    if orig is None or getattr(orig, "_fast", False):
-        return bool(orig)
+    if orig is None:
+        return False
+    if getattr(orig, "_fast", False):   # swapped already; catch any binding missed
+        rebind("input_user", orig._orig, orig, network)
+        return True
     rng = np.random.default_rng(0)
     try:
         # (axons, core, how many inputs): one past the last packet is dropped
@@ -434,9 +467,9 @@ def use_fast_input_packets(ctrl, network=None):
         dma.dma_dump_write(pkt, len(pkt), 1, 0, 0, 0, dma.DmaMethodNormal)
 
     input_user._fast = True
+    input_user._orig = orig
     ctrl.input_user = input_user
-    if network is not None and hasattr(network, "input_user"):
-        network.input_user = input_user
+    rebind("input_user", orig, input_user, network)
     return True
 
 
@@ -781,6 +814,29 @@ class HostMeter:
         self.secs = {"read": 0.0, "write": 0.0}
         self.kinds = Counter()
         self.decode_s = 0.0
+        self.input_s = 0.0
+
+    def time_inputs(self, ctrl):
+        """Also time input_user, wherever run_step finds it: building a
+        step's input packets, without their DMA write (counted with the
+        writes). Call it after use_fast_input_packets. True when timed."""
+        fn = getattr(ctrl, "input_user", None)
+        if fn is None or getattr(fn, "_metered", False):
+            return False
+
+        def input_user(*a, **k):
+            t, w = time.perf_counter(), self.secs["write"]
+            try:
+                return fn(*a, **k)
+            finally:
+                self.input_s += time.perf_counter() - t - (self.secs["write"] - w)
+        input_user._metered = True
+        for attr in ("_fast", "_orig"):
+            if hasattr(fn, attr):
+                setattr(input_user, attr, getattr(fn, attr))
+        ctrl.input_user = input_user
+        rebind("input_user", fn, input_user)
+        return True
 
     def _timed(self, fn, kind):
         def call(*a, **k):
@@ -804,9 +860,10 @@ class HostMeter:
         n = max(int(steps), 1)
         out = {"dma_reads": self.calls["read"] / n, "dma_read_s": self.secs["read"] / n,
                "dma_writes": self.calls["write"] / n, "dma_write_s": self.secs["write"] / n,
-               "decode_s": self.decode_s / n,
+               "decode_s": self.decode_s / n, "input_s": self.input_s / n,
                "packets": {k: v / n for k, v in sorted(self.kinds.items())}}
-        out["other_s"] = step_s - out["dma_read_s"] - out["dma_write_s"] - out["decode_s"]
+        out["other_s"] = (step_s - out["dma_read_s"] - out["dma_write_s"] - out["decode_s"]
+                          - out["input_s"])
         return out
 
 
@@ -833,8 +890,8 @@ def host_line(h):
     kinds = ", ".join(f"{v:,.0f} {k}" for k, v in h["packets"].items())
     return (f"    host per step: {reads:,.0f} DMA reads {h['dma_read_s']:.2f}s "
             f"({each:.2f} ms each; {kinds}), {h['dma_writes']:,.0f} writes "
-            f"{h['dma_write_s']:.2f}s, spike decoding {h['decode_s']:.2f}s, "
-            f"rest {h['other_s']:.2f}s")
+            f"{h['dma_write_s']:.2f}s, input packets {h.get('input_s', 0.0):.2f}s, "
+            f"spike decoding {h['decode_s']:.2f}s, rest {h['other_s']:.2f}s")
 
 
 def _real_simplesim(layers, in_shape, items, flush, target="simpleSim", core=0, cores=1,
@@ -941,14 +998,17 @@ def _real_simplesim(layers, in_shape, items, flush, target="simpleSim", core=0, 
         print(load_line(info["load_host"]), flush=True)
     clear = None
     if target == "CRI":
-        try:
-            import hs_bridge.network as hsb_network
-        except ImportError:
-            hsb_network = None
-        info["fast_input_packets"] = use_fast_input_packets(fpga_controller, hsb_network)
+        swapped = use_fast_input_packets(fpga_controller)
+        reached = input_user_in_run_step(fpga_controller)
+        info["fast_input_packets"] = swapped and reached is not False
         if info["fast_input_packets"]:
             print("  input packets built with numpy (byte-identical to hs_bridge's "
-                  "input_user, checked just now)", flush=True)
+                  "input_user, checked just now; network.run_step calls them)", flush=True)
+        elif swapped:
+            print("  WARNING: numpy input packets are in fpga_controller, but "
+                  "hs_bridge.network's run_step still calls hs_bridge's input_user", flush=True)
+        if meter is not None:
+            meter.time_inputs(fpga_controller)
         # padding to whole groups of 32 per neuron model adds neurons; clear
         # them too, on every core in use, under the core's physical number
         try:
