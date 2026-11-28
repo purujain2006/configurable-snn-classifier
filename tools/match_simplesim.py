@@ -607,6 +607,155 @@ def use_fast_synapse_writes(compiler_module):
     return True
 
 
+def _whole_numbers(a):
+    """a's values as int64 when every one is a Python or numpy integer (not
+    a bool or a float, which the original's np.binary_repr treats otherwise),
+    else None."""
+    import numpy as np
+    vals = a.ravel().tolist()
+    if not all(type(v) is int or isinstance(v, np.integer) for v in vals):
+        return None
+    try:
+        return np.array(vals, dtype=np.int64).reshape(a.shape)
+    except OverflowError:
+        return None
+
+
+def pointer_stream(ptrs, header, row_base, syn_base, syn_64bit=False, len_bits=9,
+                   addr_bits=23):
+    """The array hs_bridge's create_axon_ptrs or create_neuron_ptrs passes to
+    its one DMA write, built with numpy; or None when the table is not the
+    plain form below, so the original runs.
+
+    The table holds DATA_PER_ROW = 8 (start, end) pairs a row. Each pair is
+    the 32-bit word length << 23 | (start + syn_base) with length = end -
+    start (64-bit synapses: start * 2 and 2 * (end - start) + 1). A row goes
+    out as the 29-byte write header, the 3-byte HBM row 1 << 23 | (row_base +
+    row), then its 8 words big-endian in reverse slot order (np.fliplr), and
+    the whole 64 bytes reversed. The original grows one list for the whole
+    table with list + row, copying everything before it for every row:
+    about 20 s a core at 2**14 rows (131,072 axons)."""
+    import numpy as np
+    a = np.asarray(ptrs)
+    names = a.dtype.names
+    if (a.ndim != 2 or a.shape[1] != 8 or a.shape[0] == 0 or len(header) != 29
+            or not names or len(names) < 2 or len_bits + addr_bits != 32):
+        return None
+    n = a.shape[0]
+    if n - 1 + row_base >= 1 << 23:
+        return None
+    s, e = _whole_numbers(a[names[0]]), _whole_numbers(a[names[1]])
+    if s is None or e is None:
+        return None
+    start, length = (s * 2, 2 * (e - s) + 1) if syn_64bit else (s, e - s)
+    addr = start + syn_base
+    # past these the original's bit strings come out longer than their fields
+    if ((length < 0) | (length >= 1 << len_bits) | (addr < 0) | (addr >= 1 << addr_bits)).any():
+        return None
+    words = ((length << addr_bits) | addr)[:, ::-1]
+    out = np.empty((n, 64), np.int64)
+    out[:, :29] = np.asarray(header, np.int64)
+    row = (1 << 23) | (np.arange(n, dtype=np.int64) + row_base)
+    out[:, 29], out[:, 30], out[:, 31] = (row >> 16) & 255, (row >> 8) & 255, row & 255
+    for b, shift in enumerate((24, 16, 8, 0)):
+        out[:, 32 + b::4] = (words >> shift) & 255
+    # np.array of the original's list of Python ints: the platform's default int
+    return out[:, ::-1].ravel().astype(np.array([0]).dtype)
+
+
+def use_fast_pointer_writes(compiler_module):
+    """Swap hs_bridge's fpga_compiler.create_axon_ptrs and create_neuron_ptrs
+    (not simDump) for ones that send pointer_stream's bytes in the same single
+    DMA write. First runs old and new on synthetic tables (edge lengths and
+    addresses, numpy integers, 32- and 64-bit synapses) with a recorder in
+    place of the module's dmadump, so the card is not touched, and swaps only
+    if every write, length and argument matches. Returns True when swapped."""
+    import numpy as np
+    cls = getattr(compiler_module, "fpga_compiler", None)
+    const = {k: getattr(compiler_module, k, None) for k in
+             ("SYN_BASE_ADDR", "AXN_BASE_ADDR", "NRN_BASE_ADDR", "PTR_LEN_BITS", "PTR_ADDR_BITS")}
+    if cls is None or any(v is None for v in const.values()):
+        return False
+    kinds = (("create_axon_ptrs", "axon_ptrs", const["AXN_BASE_ADDR"]),
+             ("create_neuron_ptrs", "neuron_ptrs", const["NRN_BASE_ADDR"]))
+    origs = {name: getattr(cls, name, None) for name, _a, _b in kinds}
+    if any(o is None for o in origs.values()):
+        return False
+    if all(getattr(o, "_fast", False) for o in origs.values()):
+        return True
+
+    def make(name, attr, row_base):
+        orig = origs[name]
+
+        def fast(self, simDump=False, syn_64bit=False):
+            if simDump:
+                return orig(self, simDump, syn_64bit)
+            stream = pointer_stream(getattr(self, attr), self.HBM_OP_RW_LIST, row_base,
+                                    const["SYN_BASE_ADDR"], syn_64bit, const["PTR_LEN_BITS"],
+                                    const["PTR_ADDR_BITS"])
+            if stream is None:
+                return orig(self, simDump, syn_64bit)
+            dd = compiler_module.dmadump
+            dd.dma_dump_write(stream, len(stream), 1, 0, 0, 0, dd.DmaMethodNormal)
+        fast._fast, fast._orig = True, orig
+        return fast
+    fasts = {name: make(name, attr, base) for name, attr, base in kinds}
+
+    def table(pairs):
+        t = np.empty(len(pairs), dtype=np.dtype("object,object"))   # as hs_bridge builds it
+        for i, p in enumerate(pairs):
+            t[i] = p
+        return t.reshape(-1, 8)
+
+    rng = np.random.default_rng(0)
+    top = (1 << const["PTR_ADDR_BITS"]) - 1 - const["SYN_BASE_ADDR"]
+    longest = (1 << const["PTR_LEN_BITS"]) - 1
+    both = [(int(s), int(s) + int(k)) for s, k in zip(rng.integers(0, 1 << 20, 13 * 8),
+                                                     rng.integers(0, 256, 13 * 8))]
+    both[:4] = [(0, 0), (np.int64(3), np.int64(9)), (5, 5 + 255), (7, 7)]
+    only32 = list(both)
+    only32[:3] = [(top, top), (top - longest, top), (0, longest)]
+    inst = object.__new__(cls)
+    inst.HBM_OP_RW_LIST = [2, 5 << 3] + [0] * 27
+    inst.HBM_OP_RW = "02" + "28" + 27 * "00"
+    seen = []
+
+    class Recorder:
+        DmaMethodNormal = 0
+
+        @staticmethod
+        def dma_dump_write(data, n, *rest):
+            arr = np.asarray(data)
+            seen.append((arr.dtype.str, arr.tolist(), n, rest))
+            return 0
+
+    saved = compiler_module.dmadump
+    compiler_module.dmadump = Recorder
+    same = True
+    try:
+        for pairs, wide in ((only32, False), (both, False), (both, True)):
+            inst.axon_ptrs, inst.neuron_ptrs = table(pairs), table(pairs[::-1])
+            for name, _attr, _base in kinds:
+                seen.clear()
+                origs[name](inst, False, wide)
+                want = list(seen)
+                seen.clear()
+                fasts[name](inst, False, wide)
+                same = same and seen == want and len(want) == 1
+    except Exception as exc:
+        print(f"  could not check hs_bridge's pointer tables ({exc}); keeping them", flush=True)
+        return False
+    finally:
+        compiler_module.dmadump = saved
+    if not same:
+        print("  hs_bridge's pointer writes differ from the fast copy; keeping "
+              "hs_bridge's create_axon_ptrs and create_neuron_ptrs (slow)", flush=True)
+        return False
+    for name, fast in fasts.items():
+        setattr(cls, name, fast)
+    return True
+
+
 class _FastNetworkCopy:
     """Stands in for the `copy` module inside hs_api.api. CRI_network deep-
     copies the axons and connections dictionaries four times, walking every
@@ -664,8 +813,9 @@ def use_fast_load(quiet=False):
     try:
         import hs_bridge.FPGA_Execution.fpga_compiler as compiler
         done["synapse_writes"] = use_fast_synapse_writes(compiler)
+        done["pointer_writes"] = use_fast_pointer_writes(compiler)
     except ImportError:
-        done["synapse_writes"] = False
+        done["synapse_writes"] = done["pointer_writes"] = False
     try:
         import hs_api.api as api
         done["network_copies"] = use_fast_network_copies(api)
@@ -676,6 +826,8 @@ def use_fast_load(quiet=False):
               + ", ".join(n for n, ok in (("synapse writes built with numpy (byte-identical to "
                                            "hs_bridge's, checked just now)",
                                            done["synapse_writes"]),
+                                          ("axon and neuron pointer tables built with numpy "
+                                           "(same check)", done["pointer_writes"]),
                                           ("hs_api's four network copies made without "
                                            "walking every synapse", done["network_copies"]))
                           if ok), flush=True)

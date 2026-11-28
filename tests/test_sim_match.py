@@ -626,6 +626,150 @@ class FpgaTarget(unittest.TestCase):
             self.assertFalse(ms.use_fast_synapse_writes(mod))
         self.assertFalse(getattr(other.create_synapses, "_fast", False))
 
+    def test_fast_pointer_writes_send_hs_bridge_bytes(self):
+        """use_fast_pointer_writes checks itself against the installed
+        create_axon_ptrs and create_neuron_ptrs (hs_bridge v14, copied below)
+        and swaps them; then the one DMA write matches on random tables, 32-
+        and 64-bit, simDump still returns the original's text, a table past
+        the pointer fields behaves as the original does, and an original that
+        writes other bytes is kept."""
+        import contextlib
+        import importlib.util
+        import io
+        import types
+        spec = importlib.util.spec_from_file_location(
+            "match_simplesim", os.path.join(ROOT, "tools", "match_simplesim.py"))
+        ms = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ms)
+        PTR_ADDR_BITS, PTR_LEN_BITS, AXN_BASE_ADDR, NRN_BASE_ADDR, SYN_BASE_ADDR = (
+            23, 9, 0, 2 ** 14, 2 ** 15)
+        writes = []
+        mod = types.ModuleType("fpga_compiler")
+        mod.PTR_ADDR_BITS, mod.PTR_LEN_BITS, mod.SYN_BASE_ADDR = PTR_ADDR_BITS, PTR_LEN_BITS, SYN_BASE_ADDR
+        mod.AXN_BASE_ADDR, mod.NRN_BASE_ADDR = AXN_BASE_ADDR, NRN_BASE_ADDR
+        mod.dmadump = types.SimpleNamespace(
+            DmaMethodNormal=0,
+            dma_dump_write=lambda data, n, *rest: writes.append(
+                (np.asarray(data).dtype.str, np.asarray(data).tolist(), n, rest)) or 0)
+
+        class fpga_compiler:                    # hs_bridge v14 312dc37, as written
+            def __init__(self, axon_ptrs, neuron_ptrs, core):
+                self.axon_ptrs, self.neuron_ptrs = axon_ptrs, neuron_ptrs
+                coreBits = np.binary_repr(core, 5) + 3 * '0'
+                self.HBM_OP_RW = '02' + '{:0{width}x}'.format(int(coreBits, 2), width=2) + 27 * '00'
+                self.HBM_OP_RW_LIST = [2, int(coreBits, 2)] + [0] * 27
+
+            def txt2script(self, cmd_str):
+                cmd, script_txt = cmd_str, ''
+                while cmd:
+                    script_txt += '0x' + cmd[-2:] + ' '
+                    cmd = cmd[0:-2]
+                return script_txt
+
+            def create_axon_ptrs(self, simDump=False, syn_64bit=False):
+                if simDump:
+                    dump = []
+                axn_ptrs = np.fliplr(self.axon_ptrs)
+                batchCmd = []
+                for r, d in enumerate(axn_ptrs):
+                    oldCmd = ''
+                    cmd = []
+                    for p in d:
+                        _s = (p[0] * 2) if syn_64bit else p[0]
+                        _l = (2 * (p[1] - p[0]) + 1) if syn_64bit else (p[1] - p[0])
+                        binAddr = np.binary_repr(_l, PTR_LEN_BITS) + np.binary_repr(_s + SYN_BASE_ADDR, PTR_ADDR_BITS)
+                        oldCmd += '{:0{width}x}'.format(int(binAddr, 2), width=8)
+                        cmd = cmd + [int(binAddr[:8], 2), int(binAddr[8:16], 2), int(binAddr[16:24], 2), int(binAddr[24:], 2)]
+                    oldCmd = self.HBM_OP_RW + '{:0{width}x}'.format(0x800000 + r, width=6) + oldCmd
+                    rowAddress = '1' + np.binary_repr(r + AXN_BASE_ADDR, 23)
+                    cmd = self.HBM_OP_RW_LIST + [int(rowAddress[:8], 2), int(rowAddress[8:16], 2), int(rowAddress[16:], 2)] + cmd
+                    oldCmd = self.txt2script(oldCmd)
+                    cmd.reverse()
+                    if simDump:
+                        dumpCmd = ['{:0{width}x}'.format(i, width=2) for i in cmd]
+                        dumpCmd.reverse()
+                        dump.append(''.join(dumpCmd))
+                    else:
+                        batchCmd = batchCmd + cmd
+                if simDump:
+                    return dump
+                mod.dmadump.dma_dump_write(np.array(batchCmd), len(batchCmd), 1, 0, 0, 0, mod.dmadump.DmaMethodNormal)
+
+            def create_neuron_ptrs(self, simDump=False, syn_64bit=False):
+                if simDump:
+                    dump = []
+                nrn_ptrs = np.fliplr(self.neuron_ptrs)
+                batchCmd = []
+                for r, d in enumerate(nrn_ptrs):
+                    oldCmd = ''
+                    cmd = []
+                    for p in d:
+                        _s = (p[0] * 2) if syn_64bit else p[0]
+                        _l = (2 * (p[1] - p[0]) + 1) if syn_64bit else (p[1] - p[0])
+                        binCmd = np.binary_repr(_l, PTR_LEN_BITS) + np.binary_repr(_s + SYN_BASE_ADDR, PTR_ADDR_BITS)
+                        cmd = cmd + [int(binCmd[:8], 2), int(binCmd[8:16], 2), int(binCmd[16:24], 2), int(binCmd[24:], 2)]
+                        oldCmd += '{:0{width}x}'.format(int(binCmd, 2), width=8)
+                    oldCmd = self.HBM_OP_RW + '{:0{width}x}'.format(0x800000 + NRN_BASE_ADDR + r, width=6) + oldCmd
+                    rowAddress = '1' + np.binary_repr(r + NRN_BASE_ADDR, 23)
+                    cmd = self.HBM_OP_RW_LIST + [int(rowAddress[:8], 2), int(rowAddress[8:16], 2), int(rowAddress[16:], 2)] + cmd
+                    oldCmd = self.txt2script(oldCmd) + '\n'
+                    cmd.reverse()
+                    if simDump:
+                        dumpCmd = ['{:0{width}x}'.format(i, width=2) for i in cmd]
+                        dumpCmd.reverse()
+                        dump.append(''.join(dumpCmd))
+                    else:
+                        batchCmd = batchCmd + cmd
+                if simDump:
+                    return dump
+                mod.dmadump.dma_dump_write(np.array(batchCmd), len(batchCmd), 1, 0, 0, 0, mod.dmadump.DmaMethodNormal)
+
+        mod.fpga_compiler = fpga_compiler
+        originals = {n: getattr(fpga_compiler, n) for n in ("create_axon_ptrs", "create_neuron_ptrs")}
+        self.assertTrue(ms.use_fast_pointer_writes(mod))
+        for name, original in originals.items():
+            self.assertIsNot(getattr(fpga_compiler, name), original)
+        self.assertTrue(ms.use_fast_pointer_writes(mod))                # twice is fine
+        rng = np.random.default_rng(5)
+
+        def table(n_rows, wide):
+            t = np.empty(n_rows * 8, dtype=np.dtype("object,object"))   # as hs_bridge builds it
+            for i in range(n_rows * 8):
+                s = int(rng.integers(0, 2 ** 21))
+                t[i] = (s, s + int(rng.integers(0, 256 if wide else 512)))
+            return t.reshape(-1, 8)
+
+        def outcome(run):
+            writes.clear()
+            try:
+                return ("wrote", run(), list(writes))
+            except Exception as exc:            # the original's error, whatever numpy raises
+                return ("raised", type(exc))
+
+        for n_rows, core, wide in ((1, 0, False), (9, 3, False), (64, 15, False), (33, 7, True)):
+            with self.subTest(rows=n_rows, core=core, wide=wide):
+                comp = fpga_compiler(table(n_rows, wide), table(n_rows, wide), core)
+                for name, original in originals.items():
+                    want = outcome(lambda: original(comp, False, wide))
+                    self.assertEqual(want[0], "wrote")
+                    self.assertEqual(len(want[2]), 1)
+                    self.assertEqual(outcome(lambda: getattr(comp, name)(False, wide)), want)
+                    self.assertEqual(getattr(comp, name)(True, wide), original(comp, True, wide))
+        # a length past the pointer's 9 bits: handed back to the original
+        comp = fpga_compiler(table(2, False), table(2, False), 1)
+        comp.axon_ptrs[1, 3] = (10, 10 + 512)
+        self.assertEqual(outcome(lambda: comp.create_axon_ptrs()),
+                         outcome(lambda: originals["create_axon_ptrs"](comp)))
+
+        # installed pointer code that writes something else is kept
+        class other(fpga_compiler):
+            def create_axon_ptrs(self, simDump=False, syn_64bit=False):
+                mod.dmadump.dma_dump_write(np.zeros(64, np.int64), 64, 1, 0, 0, 0, 0)
+        mod.fpga_compiler = other
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(ms.use_fast_pointer_writes(mod))
+        self.assertFalse(getattr(other.create_axon_ptrs, "_fast", False))
+
     def test_fast_network_copies_keep_what_deepcopy_keeps(self):
         """hs_api's four copies of the network dictionaries: new dicts and
         lists, the same immutable tuples, models deep-copied once per copy
