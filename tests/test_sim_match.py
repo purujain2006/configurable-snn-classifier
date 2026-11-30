@@ -626,6 +626,60 @@ class FpgaTarget(unittest.TestCase):
             self.assertFalse(ms.use_fast_synapse_writes(mod))
         self.assertFalse(getattr(other.create_synapses, "_fast", False))
 
+    def test_fast_row_packing_builds_hs_bridge_tables(self):
+        """use_fast_row_packing rewrites the two packing loops of hs_bridge
+        v14's map_to_hbm_fpga (tests/fixtures, verbatim), checks itself and
+        swaps. On random connectomes the swapped function gives the same
+        tables and set_index as the original. A function whose loops differ
+        from v14's is left alone, and so is one that packs differently."""
+        import copy
+        import importlib.util
+        import logging
+
+        def load(name, path):
+            spec = importlib.util.spec_from_file_location(name, path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+
+        ms = load("match_simplesim", os.path.join(ROOT, "tools", "match_simplesim.py"))
+        fixture = os.path.join(ROOT, "tests", "fixtures", "hs_bridge_v14_map_to_hbm.py")
+        cn = load("compile_network_v14", fixture)
+        orig = cn.map_to_hbm_fpga
+        self.assertTrue(ms.use_fast_row_packing(cn))
+        self.assertIsNot(cn.map_to_hbm_fpga, orig)
+        self.assertTrue(ms.use_fast_row_packing(cn))           # already swapped
+        cn.tqdm = lambda it, *a, **k: it
+        logging.disable(logging.WARNING)
+        try:
+            for seed in range(100, 130):
+                net = ms._FakeConnectome(seed, cn.N_NG)
+                twin = copy.deepcopy(net)
+                self.assertTrue(ms._same_hbm(orig(net, 16), cn.map_to_hbm_fpga(twin, 16)), seed)
+                self.assertEqual(net.indexes(), twin.indexes(), seed)
+        finally:
+            logging.disable(logging.NOTSET)
+
+        import tempfile
+        text = open(fixture, encoding="utf-8").read()
+        with tempfile.TemporaryDirectory() as tmp:
+            def variant(name, old, new):
+                self.assertIn(old, text)
+                path = os.path.join(tmp, name + ".py")
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text.replace(old, new, 1))
+                return load(name, path)
+
+            # loops not as in v14: no swap
+            other = variant("cn_other", "while sum(used_weights) != 0:",
+                            "while used_weights.any():")
+            self.assertFalse(ms.use_fast_row_packing(other))
+            # an original that packs differently (each column takes the LAST
+            # unplaced synapse): the self-check refuses
+            rev = variant("cn_rev", "for w in range(len(weights)): #itterate trough row",
+                          "for w in reversed(range(len(weights))): #itterate trough row")
+            self.assertFalse(ms.use_fast_row_packing(rev))
+
     def test_fast_pointer_writes_send_hs_bridge_bytes(self):
         """use_fast_pointer_writes checks itself against the installed
         create_axon_ptrs and create_neuron_ptrs (hs_bridge v14, copied below)

@@ -32,6 +32,7 @@ scored as-is too, so the cost of the tau change is visible.
 """
 import argparse
 import json
+import logging
 import os
 import sys
 import time
@@ -806,10 +807,180 @@ def use_fast_network_copies(api_module):
     return True
 
 
+def hbm_rows(weights, n_ng):
+    """The HBM rows of one axon or neuron, as hs_bridge's map_to_hbm_fpga
+    packs them, in one pass. Its loop scans every synapse once per row and
+    gives each neuron-group column the next unplaced synapse in list order,
+    so row r holds the r-th synapse of every column. Sorting the synapses by
+    column first gives the same rows. Calls set_index(row, column) on every
+    synapse, as the original does."""
+    import numpy as np
+    columns = {}
+    for w in weights:
+        columns.setdefault(w.get_postsynapticNeuron().get_coreTypeIdx() % n_ng, []).append(w)
+    for r in range(max((len(c) for c in columns.values()), default=0)):
+        row = [(0, 0, 0)] * n_ng
+        for col, ws in columns.items():
+            if r < len(ws):
+                w = ws[r]
+                entry = (0, np.floor(w.get_postsynapticNeuron().get_coreTypeIdx() / n_ng),
+                         w.get_weight())
+                w.set_index(r, col)
+                if getattr(w, "rule", 0):
+                    entry = tuple(entry) + (None, None, int(w.rule))
+                row[col] = entry
+        yield row
+
+
+# the per-row rescan in map_to_hbm_fpga, from `while` to the line that fills
+# empty columns, once for axons and once for neurons
+_ROW_SCAN = (r"^(?P<ind>[ \t]*)while sum\(used_weights\) != 0:[^\n]*\n"
+             r"(?:.*?\n)*?"
+             r"[ \t]*row = \[r if r != 0 else \(0, 0, 0\) for r in row\][^\n]*\n")
+
+
+class _FakeSyn:
+    def __init__(self, post, weight, rule=0):
+        self.post, self.weight, self.index = post, weight, None
+        if rule:
+            self.rule = rule
+
+    def get_postsynapticNeuron(self):
+        return self.post
+
+    def get_weight(self):
+        return self.weight
+
+    def set_index(self, row, col):
+        self.index = (row, col)
+
+
+class _FakeNode:
+    def __init__(self, idx):
+        self.idx, self.syn = idx, []
+
+    def get_coreTypeIdx(self):
+        return self.idx
+
+    def get_synapses(self):
+        return self.syn
+
+
+class _FakeConnectome:
+    """What map_to_hbm_fpga reads from a connectome, for random networks."""
+
+    def __init__(self, seed, n_ng):
+        import random
+        rng = random.Random(seed)
+        self.cores = {}
+        for core in range(rng.choice((1, 2, 3))):
+            neurons = [_FakeNode(i) for i in range(rng.randrange(0, 5 * n_ng))]
+            axons = {}
+            for a in range(rng.randrange(0, 2 * n_ng)):
+                axons[f"a{core}_{a}"] = _FakeNode(None)
+            nodes = list(axons.values()) + neurons
+            for node in nodes:
+                if not neurons or rng.random() < 0.1:
+                    continue                 # no synapses, padded rows
+                # many synapses on few columns makes many rows, and weight 0
+                # to group 0 looks like an empty slot to the spike check
+                hot = rng.sample(neurons, min(len(neurons), rng.choice((1, 3, n_ng))))
+                for _ in range(rng.randrange(1, 4 * n_ng)):
+                    post = rng.choice(hot if rng.random() < 0.7 else neurons)
+                    node.syn.append(_FakeSyn(post, rng.choice((0, 1, -1, 32767, -32768,
+                                                               rng.randrange(-99, 99))),
+                                             rule=rng.choice((0, 0, 0, 2))))
+            self.cores[core] = (axons, [(f"n{core}_{n.idx}", n) for n in neurons])
+
+    def get_cores_used(self):
+        return list(self.cores)
+
+    def get_core_axons(self, core):
+        return self.cores[core][0]
+
+    def get_class_ordered_list(self, core=None):
+        return self.cores[core][1]
+
+    def indexes(self):
+        return [s.index for axons, neurons in self.cores.values()
+                for node in list(axons.values()) + [n for _k, n in neurons] for s in node.syn]
+
+
+def _same_hbm(a, b):
+    import numpy as np
+    if set(a) != set(b):
+        return False
+    for core in a:
+        for x, y in zip(a[core], b[core]):
+            x = x.tolist() if isinstance(x, np.ndarray) else x
+            y = y.tolist() if isinstance(y, np.ndarray) else y
+            if repr(x) != repr(y):
+                return False
+    return True
+
+
+def use_fast_row_packing(compile_module):
+    """Swap hs_bridge's compile_network.map_to_hbm_fpga for a copy whose two
+    row-packing loops use hbm_rows. The copy is made from the installed
+    function's own source, so every other line stays as installed, and only if
+    each loop appears exactly as expected. Before swapping, old and new run on
+    random connectomes (empty axons and neurons, crowded columns, plasticity
+    rules, weight 0 to group 0) and must give the same tables and the same
+    set_index on every synapse. Returns True when swapped."""
+    import copy
+    import inspect
+    import re
+    orig = getattr(compile_module, "map_to_hbm_fpga", None)
+    n_ng = getattr(compile_module, "N_NG", None)
+    if orig is None or n_ng is None:
+        return False
+    if getattr(orig, "_fast", False):
+        return True
+    try:
+        src = inspect.getsource(orig)
+    except (OSError, TypeError):
+        return False
+    pattern = re.compile(_ROW_SCAN, re.M)
+    if len(pattern.findall(src)) != 2:
+        return False
+    src = pattern.sub(lambda m: f"{m['ind']}for row in _hbm_rows(weights, N_NG):\n", src)
+    g = compile_module.__dict__
+    g["_hbm_rows"] = hbm_rows
+    local = {}
+    exec(compile(src, inspect.getsourcefile(orig) or "<map_to_hbm_fpga>", "exec"), g, local)
+    fast = local["map_to_hbm_fpga"]
+
+    quiet_tqdm, g_tqdm = (lambda it, *a, **k: it), g.get("tqdm")
+    g["tqdm"] = quiet_tqdm
+    logger = logging.getLogger()
+    level = logger.level
+    logger.setLevel(logging.ERROR)           # the empty-axon warning, once per axon
+    try:
+        for seed in range(40):
+            net = _FakeConnectome(seed, n_ng)
+            twin = copy.deepcopy(net)
+            if not _same_hbm(orig(net, 16), fast(twin, 16)) or net.indexes() != twin.indexes():
+                return False
+    finally:
+        logger.setLevel(level)
+        if g_tqdm is None:
+            g.pop("tqdm", None)
+        else:
+            g["tqdm"] = g_tqdm
+    fast._fast, fast._orig = True, orig
+    rebind("map_to_hbm_fpga", orig, fast, compile_module)
+    return True
+
+
 def use_fast_load(quiet=False):
-    """Both load speedups, for a CRI_network build on the FPGA. Returns which
+    """The load speedups, for a CRI_network build on the FPGA. Returns which
     are in place."""
     done = {}
+    try:
+        import hs_bridge.compile_network as compile_network
+        done["row_packing"] = use_fast_row_packing(compile_network)
+    except ImportError:
+        done["row_packing"] = False
     try:
         import hs_bridge.FPGA_Execution.fpga_compiler as compiler
         done["synapse_writes"] = use_fast_synapse_writes(compiler)
@@ -829,7 +1000,10 @@ def use_fast_load(quiet=False):
                                           ("axon and neuron pointer tables built with numpy "
                                            "(same check)", done["pointer_writes"]),
                                           ("hs_api's four network copies made without "
-                                           "walking every synapse", done["network_copies"]))
+                                           "walking every synapse", done["network_copies"]),
+                                          ("HBM rows packed in one pass per axon and neuron "
+                                           "(same tables, checked just now)",
+                                           done["row_packing"]))
                           if ok), flush=True)
     return done
 
