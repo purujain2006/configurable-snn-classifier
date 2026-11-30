@@ -179,5 +179,4 @@ tools/
   checks/                check_env, check_static, train_and_verify
   analysis/              top_trials, factor_effects, per_subject, early_exit, recount_synops
   site/                  website page checks and glossary build
-  archive/               Practice2.py, the original single-file version
 ```

@@ -42,10 +42,9 @@ def undefined_names():
     # tools/ is included because it is code the user runs. Leaving it out let a
     # bad edit ship: two functions inserted mid-function silently absorbed the
     # rest of main(), and check_env.py died on a name that had been local to it.
-    # tools/archive is the retired Practice2 migration, and hs_api, fxpmath and
-    # connectome_utils are other people's source clones. None of those is ours
-    # to lint.
-    skip = {"archive", "hs_api", "fxpmath", "connectome_utils", "__pycache__"}
+    # hs_api, fxpmath and connectome_utils are other people's source clones.
+    # None of those is ours to lint.
+    skip = {"hs_api", "fxpmath", "connectome_utils", "__pycache__"}
     tools_dir = os.path.join(ROOT, "tools")
     targets = [PKG, os.path.join(ROOT, "main.py"), os.path.join(ROOT, "tests")]
     targets += [os.path.join(tools_dir, n) for n in sorted(os.listdir(tools_dir))
