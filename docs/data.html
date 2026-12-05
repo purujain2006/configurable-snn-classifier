@@ -6,10 +6,7 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Data, testing and augmentation</title>
 <meta content="How an event camera records gestures, how events become frames a spiking network can read, how the data is split so a score means something, and how augmentation stretches a small dataset." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link href="assets/style.css" rel="stylesheet"/>
 <link href="assets/learn.css" rel="stylesheet"/>
@@ -19,12 +16,12 @@
 <div class="hero-inner">
 <p class="kicker">Start here · B</p>
 <h1>Data, testing and augmentation</h1>
-<p class="lede">Where the training examples come from, how a stream of camera events becomes something a network can read, how the data is split so that a score means something, how cross-validation gives every person a turn, and how augmentation stretches a small dataset further.</p>
+<p class="lede"><code>snnsearch</code> converts event-camera recordings into fixed-length frame sequences for HiAER-Spike, then separates training, validation, and test clips by person. Because the dataset is small, cross-validation provides a broader comparison and augmentation supplies more varied training examples.</p>
 </div>
 </header>
 <main class="with-toc">
 <div class="wrap">
-<details class="refresh" data-terms="snn,spike,timestep,channel,axon,epoch"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">spiking network · spike · timestep · channel · axon · epoch</span></summary><dl class="rf-dl"><dt>spiking network (SNN)</dt><dd>A network whose neurons pass spikes instead of numbers and run step by step through time. <a href="basics.html#snn">A.5</a></dd><dt>spike</dt><dd>A single all-or-nothing signal. At each step a neuron either fires or it does not. <a href="basics.html#snn">A.5</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>channel</dt><dd>One of several stacked pictures. The camera gives two (brighter and darker events), and each layer makes one per kernel. <a href="basics.html#cnn">A.4</a></dd><dt>axon</dt><dd>An input line that carries spikes into the chip from outside. The chip has 16,000, so the input frame must be small enough to fit. <a href="index.html#rules">Home</a></dd><dt>epoch</dt><dd>One pass through all of the training data. A trial here trains for up to 80 epochs. <a href="basics.html#learning">A.3</a></dd></dl></details>
+<details class="refresh" data-terms="snn,spike,timestep,channel,axon,epoch"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">spiking network · spike · timestep · channel · axon · epoch</span></summary><dl class="rf-dl"><dt>spiking network (SNN)</dt><dd>A network whose neurons pass spikes instead of numbers and run step by step through time. <a href="basics.html#snn">A.5</a></dd><dt>spike</dt><dd>A single all-or-nothing signal. At each step a neuron either fires or it does not. <a href="basics.html#snn">A.5</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>channel</dt><dd>One of several stacked pictures. The camera gives two (brighter and darker events), and each layer makes one per kernel. <a href="basics.html#cnn">A.4</a></dd><dt>axon</dt><dd>An input line that carries spikes into HiAER-Spike from outside. HiAER-Spike has 16,000 input lines, so an input frame must be small enough to fit. <a href="index.html#rules">Home</a></dd><dt>epoch</dt><dd>One pass through all of the training data. A trial here trains for up to 80 epochs. <a href="basics.html#learning">A.3</a></dd></dl></details>
 
 
 <section class="reveal" id="camera">
@@ -239,7 +236,7 @@
 <div class="aug-grid small" id="flip-grid"></div>
 </div>
 <p>Augmentation makes the training task harder, so it needs longer training to pay off. Judged after a short run it can look as if it hurts, which is why the strength of each change is searched rather than fixed.</p>
-<div class="recap"><strong>In short</strong><p>An event camera reports changes, not pictures. Each recording is cut into T frames with equal numbers of events and shrunk to fit the chip's 16,000 input axons. The training set is for learning, the validation set is for choosing between networks, and the test set is scored once at the end. All three are split by person, because what matters is how a network handles people it has never seen. Small validation sets are noisy, and the gap between training and validation accuracy is the overfitting that augmentation and regularization fight.</p></div>
+<div class="recap"><strong>From recording to evaluation</strong><p>An event camera reports changes rather than complete pictures. Each recording is divided into T frames with similar event counts, then resized to fit the chip's 16,000 input axons.</p><p>Once the clips are prepared, people are divided among the training, validation, and test sets. Training adjusts the network. Validation chooses between networks. The test set is scored once after that choice.</p><p>Because each held-out set is small, one score can move by several points. A large gap between training and validation accuracy indicates overfitting, which augmentation and regularization are intended to reduce.</p></div>
 </section>
 
 </div>

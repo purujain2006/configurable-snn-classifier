@@ -5,11 +5,8 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Bit encoding</title>
-<meta content="How a pixel's event count reaches the chip one bit per input axon, why the weights make it add up, what extra bits cost, and how the work they cause is counted." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<meta content="How a pixel's event count reaches HiAER-Spike one bit per input axon, why the weights make it add up, what extra bits cost, and how the work they cause is counted." name="description"/>
+<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link href="assets/style.css" rel="stylesheet"/>
 <link href="assets/learn.css" rel="stylesheet"/>
@@ -19,12 +16,12 @@
 <div class="hero-inner">
 <p class="kicker">Start here · E</p>
 <h1>Bit encoding</h1>
-<p class="lede">Each of the chip's input lines carries one bit, a spike or nothing. This page shows how a pixel that saw several events gets its count onto the chip anyway, why the weights make it add up, what each extra bit costs, and how the work it causes is counted.</p>
+<p class="lede">Each HiAER-Spike input line carries one bit: a spike or nothing. Multi-bit encoding sends a pixel's event count across several input lines with place-value weights. Extra bits preserve larger counts but consume more axons, widen the first layer, and increase the recorded work.</p>
 </div>
 </header>
 <main class="with-toc">
 <div class="wrap">
-<details class="refresh" data-terms="axon,event,frame,timestep,synop,int16"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">axon · event · frame · timestep · SynOp · INT16</span></summary><dl class="rf-dl"><dt>axon</dt><dd>An input line that carries spikes into the chip from outside. The chip has 16,000, so the input frame must be small enough to fit. <a href="index.html#rules">Home</a></dd><dt>event</dt><dd>One report from an event camera pixel, saying where, when, and whether it got brighter or darker. <a href="data.html#camera">B.1</a></dd><dt>frame</dt><dd>One slice of a recording, holding the events from a short stretch of time. A clip of T frames runs for T steps. <a href="data.html#frames">B.2</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>SynOp (synaptic operation)</dt><dd>One spike adding one weight to one neuron, the unit of work on a spiking chip, used as a stand-in for energy. <a href="basics.html#work">A.9</a></dd><dt>INT16 (16-bit integer)</dt><dd>A whole number stored in 16 bits, from −32,767 to 32,767. Every weight and threshold on the chip is one, with 32,767 standing for 1.0. <a href="hardware.html#int16">G.4</a></dd></dl></details>
+<details class="refresh" data-terms="axon,event,frame,timestep,synop,int16"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">axon · event · frame · timestep · SynOp · INT16</span></summary><dl class="rf-dl"><dt>axon</dt><dd>An input line that carries spikes into HiAER-Spike from outside. HiAER-Spike has 16,000 input lines, so an input frame must be small enough to fit. <a href="index.html#rules">Home</a></dd><dt>event</dt><dd>One report from an event camera pixel, saying where, when, and whether it got brighter or darker. <a href="data.html#camera">B.1</a></dd><dt>frame</dt><dd>One slice of a recording, holding the events from a short stretch of time. A clip of T frames runs for T steps. <a href="data.html#frames">B.2</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>SynOp (synaptic operation)</dt><dd>One arriving spike adding one weight to one downstream neuron. It is an activity-dependent operation count, not an energy measurement. <a href="basics.html#work">A.9</a></dd><dt>INT16 (16-bit integer)</dt><dd>A whole number stored in 16 bits, from −32,767 to 32,767. Every HiAER-Spike weight and threshold is stored this way, with 32,767 standing for 1.0. <a href="hardware.html#int16">G.4</a></dd></dl></details>
 
 
 <section class="reveal" id="one-bit">
@@ -78,7 +75,7 @@
 <h2><span class="sec-num">E.6</span>When more bits help</h2>
 <p>Extra bits help when pixels collect many events per frame and the difference between a busy pixel and a quiet one carries meaning. That happens with short clips cut into few frames, or frames shrunk a lot, so each pixel covers a large patch of the camera. They cost a smaller frame, a wider first layer and coarser first-layer weights.</p>
 <p>In the balanced comparison of 96 networks (<a href="settings.html#input">page D</a>), one bit did as well as any: 54.7% for 1 bit, 50.8% for 2, 47.7% for 3 and 54.9% for 4, all within noise of each other, and every one of the twelve best networks the search has trained so far uses one bit. At the frame sizes and clip lengths that score best, a bigger frame is worth more than a count.</p>
-<div class="recap"><strong>In short</strong><p>An axon carries one bit. With B bits per pixel, the event count is capped at 2<sup>B</sup> − 1, written in binary, and sent on B axons whose weights double with each bit, so the neuron receives exactly count × w. Each bit costs axons, first-layer inputs and weight precision, and the work it causes is one SynOp per 1 bit per connection.</p></div>
+<div class="recap"><strong>What extra input bits change</strong><p>Each input axon carries one bit. To represent a larger event count, the encoder uses B axons per pixel and assigns them binary place-value weights. Together, those axons deliver the original count times the connection weight.</p><p>Each added bit consumes another input axon and another set of first-layer connections. Every active bit also adds one SynOp per connection.</p></div>
 </section>
 
 </div>
@@ -86,7 +83,7 @@
 </main>
 <nav class="foot-nav">
 <a class="prev" href="settings.html"><span class="dir">Previous</span><span class="pg">D · Every setting, visualized</span></a>
-<a class="next" href="neurons.html"><span class="dir">Next</span><span class="pg">F · The chip's neuron</span></a>
+<a class="next" href="neurons.html"><span class="dir">Next</span><span class="pg">F · HiAER-Spike's neuron</span></a>
 </nav>
 <footer class="site-foot">
 <span>Documentation for <a href="https://github.com/purujain2006/configurable-snn-classifier">configurable-snn-classifier</a></span>

@@ -1,4 +1,4 @@
-// Scans docs/*.html prose for AI-slop writing patterns.
+// Surfaces language risks for editorial review. A hit is not evidence of authorship.
 const fs = require('fs'), path = require('path');
 const DOCS = path.join(__dirname, '..', '..', 'docs');
 const ORDER = ['index.html','why.html','basics.html','data.html','pipeline.html','settings.html','bits.html','neurons.html','hardware.html','results.html','guide.html','glossary.html','reference.html'];
@@ -38,12 +38,18 @@ const RULES = [
   { id:'thisIsWhere', re:/\bthis is (?:where|why|what|how)\b|\benter\s+the\b|\bthat(?:'s| is) where\b/gi, label:'"this is where/why" transition' },
   { id:'inOtherWords', re:/\bin other words\b|\bput (?:simply|another way)\b|\bthink of (?:it|this) as\b|\bimagine\b/gi, label:'restatement filler' },
   { id:'fwdRef', re:/\b(?:as we(?:'ll| will)|we(?:'ll| will) (?:see|cover|get to|explore)|later (?:on|we)|coming up|in the next section|below,? we)\b/gi, label:'forward reference' },
+  { id:'selfNarration', re:/\b(?:this page (?:shows|explains|covers|works out|connects)|read it top to bottom|the new problem|the story in one picture|follow one candidate|choose the shortest useful path|every idea comes with|picture you can play with)\b/gi,
+    label:'reader choreography / page self-narration' },
   { id:'weRoyal', re:/\b(?:we|our|us)\b|\blet's\b/gi, label:'first person' },
   { id:'crucial', re:/\b(?:crucial(?:ly)?|essential(?:ly)?|vital|key to|critical(?:ly)?|fundamental(?:ly)?|significantly|notably|importantly)\b/gi, label:'intensifier' },
   { id:'semicolon', re:/;/g, label:'semicolon (split into two sentences)' },
   { id:'colon', re:/[a-z)\]'"]:\s+[a-zA-Z(]/g, label:'colon mid-sentence (use a period or a comma)' },
   { id:'filler', re:/(?:honest(?:ly)?|simply|actually|basically|essentially|the point is|the catch|it turns out|in short|worth noting|of course|clearly|obviously|the promise|answers both)/gi, label:'filler or framing word' },
   { id:'ensure', re:/\b(?:ensur\w+|facilitat\w+|utiliz\w+|myriad|plethora|comprehensive|holistic|streamlin\w+|optimiz\w+ for|in order to)\b/gi, label:'inflated diction' },
+  { id:'absolute', re:/\b(?:always|never|every|all|any|exact(?:ly)?)\b/gi,
+    label:'absolute or completeness claim (verify the scope)' },
+  { id:'physicalClaim', re:/\b(?:energy|power|latency|on the chip|chip-exact|exact (?:copy|simulator|model))\b/gi,
+    label:'hardware claim (name the measurement or software boundary)' },
 ];
 
 let total = 0;

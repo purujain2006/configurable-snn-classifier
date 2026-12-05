@@ -1,120 +1,129 @@
 <!DOCTYPE html>
-
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Spiking networks for HiAER-Spike</title>
-<meta content="A tool that searches for spiking neural networks that can run on HiAER-Spike, a neuromorphic computer at UC San Diego, and checks each one on a simulator of the chip." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>snnsearch: classifiers for HiAER-Spike</title>
+<meta name="description" content="Search a constrained family of spiking classifiers, reject networks that exceed HiAER-Spike's limits, and verify exported models in software.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
-<link href="assets/style.css" rel="stylesheet"/>
-<link href="assets/learn.css" rel="stylesheet"/>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/learn.css">
 </head>
 <body class="overview-page">
 <header class="hero">
-<canvas class="hero-canvas" id="hero-raster"></canvas>
-<div class="hero-inner">
-<p class="kicker">Configurable SNN classifier</p>
-<h1>Spiking networks for HiAER-Spike</h1>
-<p class="lede">HiAER-Spike is a computer built at UC San Diego that works more like a brain than a normal computer does. Its neurons only do work when they send a spike, which can save a lot of energy. This tool searches for neural networks that fit on the chip and classify well, and checks every one on a simulator, a program that reproduces the chip's arithmetic exactly.</p>
-</div>
+  <div class="hero-inner">
+    <p class="kicker">Research software for HiAER-Spike</p>
+    <h1>Find spiking classifiers that obey HiAER-Spike's limits</h1>
+    <p class="lede"><code>snnsearch</code> trains and compares image classifiers for <strong>HiAER-Spike</strong>, a neuromorphic computing system built at UC San Diego. HiAER-Spike represents communication between artificial neurons as short events called spikes. Before training, <code>snnsearch</code> rejects networks that need more input lines or neuron connections than the system provides. Finished networks are converted to HiAER-Spike's integer format and checked with <code>IntegerSim</code>, this repository's software implementation of the target arithmetic. For simplicity, this site refers to HiAER-Spike as “the chip” from this point forward.</p>
+    <div class="hero-actions" aria-label="Start here">
+      <a class="btn primary" href="#audiences">Choose a reading path</a>
+      <a class="btn" href="guide.html">Run the tool</a>
+      <a class="text-link" href="results.html">Inspect the recorded results</a>
+    </div>
+    <p class="scope-line"><strong>Boundary:</strong> the <code>IntegerSim</code> check compares two software implementations. Physical FPGA measurements are outside this repository. An FPGA is a chip whose circuits can be reconfigured. <code>snnsearch</code> reports operation counts. Measuring energy or latency would require tests on the physical board.</p>
+  </div>
 </header>
-<main class="overview-main">
+
+<main class="overview-main" id="main-content">
 <div class="wrap">
-<div class="project-overview"><p>The test task is recognizing 11 hand gestures filmed with an event camera. The best network so far gets 85.4% of the test clips right on an exact software copy of the chip, and it fits on the chip. It was picked by its score on people held out from training, before anyone looked at the test set. The highest test score of any network is 86.8%. The HiAER-Spike paper reported 68.75% on the same test set.</p><p style="margin:18px 0 6px">You can read the pages in order, starting with page 0, which explains why the project exists. They assume no background, and each idea comes with a demo you can play with. You can also start from a question in the <a href="guide.html">guide</a>. A term underlined with dots shows its definition when you point at it, and the <a href="glossary.html">glossary</a> lists every term.</p><nav aria-label="Pages" class="reading-links"><a href="why.html">0 · Why</a><a href="basics.html">A · Neural networks</a><a href="data.html">B · Data and testing</a><a href="pipeline.html">C · Pipeline and search</a><a href="settings.html">D · Every setting</a><a href="bits.html">E · Bit encoding</a><a href="neurons.html">F · The chip's neuron</a><a href="hardware.html">G · Fitting the chip</a><a href="results.html">H · Results</a><a href="guide.html">Guide</a><a href="glossary.html">Glossary</a></nav></div>
-<section class="reveal" id="what">
-<h2><span class="sec-num">1</span>What this is</h2>
-<p>HiAER-Spike is a neuromorphic computer, meaning one built to compute the way neurons in a brain communicate, with brief electrical pulses. It was developed at UC San Diego and runs on FPGAs, chips whose circuits can be reprogrammed after they are made. A GPU runs a neural network by multiplying large tables of numbers at every step. HiAER-Spike stores every neuron and every connection separately and does work only when a neuron sends a spike. A spike is a single event, one neuron telling the neurons it connects to that it has fired.</p>
-<p>A spiking neuron keeps one number, its <span class="term">membrane potential</span>. Input spikes raise it, it leaks back toward zero, and when it passes a threshold the neuron fires a spike and resets. This model is called <strong>leaky integrate-and-fire</strong>, and it is the one HiAER-Spike runs (<a href="basics.html#snn">page A</a> animates it).</p>
-<p>The tool works with convolutional networks, which slide small learned filters across an image. A config file describes a family of them, and the tool finds members of that family that fit on the chip and score well. It rejects networks the chip cannot hold before training them, trains the rest with the chip's own arithmetic, and checks each result clip by clip on a simulator, a program that computes exactly what the chip would.</p>
+<section id="what">
+  <h2>What the project does</h2>
+  <p class="lead">A YAML configuration file lists the network layers, neuron behavior, and training settings. <code>snnsearch</code> combines it with the dataset's input shape and class labels, rejects candidate networks that exceed HiAER-Spike's limits, trains the rest, and ranks them using validation data. The validation examples are kept out of training.</p>
+  <div class="scope-grid">
+    <div>
+      <h3>Supported now</h3>
+      <ul>
+        <li>Image classification: assigning one label to each image or event-camera recording</li>
+        <li>The repository's sequential convolutional spiking neural network (SNN)</li>
+        <li>Search, retraining, cross-validation by person, conversion to HiAER-Spike format, and software comparison</li>
+        <li>Weights and firing thresholds stored as signed 16-bit integers</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Outside the current scope</h3>
+      <ul>
+        <li>Arbitrary PyTorch model graphs, recurrent networks, object detection, or regression</li>
+        <li>A compiler for other neuromorphic devices that communicate with spike-like events</li>
+        <li>Certification on a physical HiAER-Spike FPGA board</li>
+        <li>Measured power, energy, or end-to-end latency</li>
+      </ul>
+    </div>
+  </div>
 </section>
-<section class="reveal" id="why">
-<h2><span class="sec-num">2</span>Why it matters</h2>
-<p>When most of a spiking network is silent, most of the work disappears. Chips like this could let cameras, microphones and other sensors run neural networks on very little power. That only helps if real networks run on real chips with good accuracy, which is hard for two reasons.</p>
-<p>First, the chip has strict rules, and a network trained the usual way breaks them. It has too many connections into one neuron, numbers more precise than the chip can store, and steps the chip cannot do. Converting such a network afterwards loses accuracy, and often the result does not fit on the chip at all.</p>
-<p>Second, there are too many choices. A network here has about thirty settings, from the size of the input to how each neuron leaks. They give trillions of combinations, each one needs a full training run on a GPU to score, and no rule of thumb says which will fit and score well.</p>
-<p>The search handles both. Every network it proposes fits the chip from the start, trains with the chip's arithmetic and is scored on the chip simulator, so the best one scores the same on the chip as it did in the search. The search also measures how much each setting matters, which helps any spiking-network project on this chip.</p>
+
+<section id="audiences">
+  <h2>Entry points by background</h2>
+  <ol class="audience-paths">
+    <li>
+      <div class="path-label">HiAER-Spike lab user</div>
+      <div><h3>Commands and hardware checks</h3><p>The user guide covers routine commands. The hardware page explains failed limit checks, and the code reference maps those checks to the implementation.</p><p class="path-links"><a href="guide.html">User guide</a><a href="hardware.html">Hardware constraints</a><a href="reference.html">Code reference</a></p></div>
+    </li>
+    <li>
+      <div class="path-label">Neural-network practitioner</div>
+      <div><h3>Spiking-neuron concepts</h3><p>These sections cover membrane state, firing over time, gradients through discrete spikes, and the differences between HiAER-Spike's update order and a conventional convolutional network.</p><p class="path-links"><a href="basics.html#snn">Spiking neurons</a><a href="neurons.html#order">Update order</a><a href="pipeline.html#overview">Pipeline</a></p></div>
+    </li>
+    <li>
+      <div class="path-label">New to machine learning</div>
+      <div><h3>Neural-network fundamentals</h3><p>The foundations material defines weights, training, convolution, data splits, spikes, and HiAER-Spike's hardware limits.</p><p class="path-links"><a href="basics.html#neuron">Artificial neurons</a><a href="data.html#split">Training and test data</a><a href="why.html">Why use HiAER-Spike?</a></p></div>
+    </li>
+  </ol>
 </section>
-<section class="reveal" id="rules">
-<h2><span class="sec-num">3</span>The chip's rules</h2>
-<p>Five terms come up throughout the site.</p>
-<dl class="kv">
-<dt>synapse</dt><dd>One connection from one neuron to another, holding one weight.</dd>
-<dt>axon</dt><dd>An input line that carries spikes into the chip from outside. Here the outside is an event camera.</dd>
-<dt>fan-in</dt><dd>The number of connections arriving at one neuron.</dd>
-<dt>fan-out</dt><dd>The number of connections leaving one neuron.</dd>
-<dt>INT16</dt><dd>A signed 16-bit integer, from −32,767 to 32,767. Every weight and threshold on the chip is one.</dd>
-</dl>
-<div class="tbl-wrap">
-<table class="tbl">
-<thead><tr><th>Rule</th><th>Value</th><th>What it means for a network</th></tr></thead>
-<tbody>
-<tr><td class="layer-name">input axons</td><td class="num">16,000</td><td>Each input pixel needs one axon per channel (one for brighter events, one for darker). A 128×128 camera needs 32,768, so frames must be shrunk first.</td></tr>
-<tr><td class="layer-name">fan-in</td><td class="num">8,159</td><td>The most connections one neuron can receive. This is the limit networks break most often.</td></tr>
-<tr><td class="layer-name">fan-out</td><td class="num">4,095</td><td>The most connections one neuron can send (4,096 for an axon).</td></tr>
-<tr><td class="layer-name">weights</td><td class="num">INT16, |w| ≤ 1</td><td>The integer 32,767 stands for 1.0, so weights lie in [−1, 1] in steps of 1/32,767, about 0.00003. A larger weight is clipped to 1.</td></tr>
-<tr><td class="layer-name">threshold</td><td class="num">0 &lt; θ ≤ 1</td><td>θ (theta) is the level a neuron's potential must pass before it fires. It is stored the same way as a weight, so it must lie between 0 and 1.</td></tr>
-<tr><td class="layer-name">leak</td><td class="num">τ = 2, 4, 8, 16, …</td><td>τ (tau) sets how fast a neuron's potential leaks away. Each step it loses 1/τ of itself. The chip computes that by halving, the cheapest division a circuit can do, so τ must be a power of two.</td></tr>
-<tr><td class="layer-name">bias</td><td class="num">none built in</td><td>Neurons have no bias term. A bias can be added with a <em>bias neuron</em>: a neuron that fires on every step and connects to every neuron that needs the bias, at the cost of one connection each.</td></tr>
-<tr><td class="layer-name">normalization</td><td class="num">none</td><td>No batch normalization, the layer that rescales each channel during training so deep networks train reliably. Its effect is merged into the weights before deployment, a step called folding (<a href="hardware.html#folding">page G</a>).</td></tr>
-<tr><td class="layer-name">pooling</td><td class="num">folded, or OR neurons</td><td>No pooling step, the usual way to shrink a picture by averaging each 2×2 block or keeping its largest value. Averaging is merged into the next layer, which then needs four times as many connections. Keeping the largest is done by one extra neuron per block, at the cost of one step.</td></tr>
-<tr><td class="layer-name">update order</td><td class="num">fire first</td><td>Fire, reset, leak, then integrate (<a href="basics.html#snn">page A</a>). Each layer delays its output by one step.</td></tr>
-</tbody>
-</table>
+
+<section id="rules">
+  <h2>Why hardware constraints change the search</h2>
+  <p>The DVS128 Gesture sensor records two event channels: brightness increases and brightness decreases. At 128 × 128 pixels, those two channels need 32,768 input lines. The tested HiAER-Spike configuration accepts 16,000, so the original frame size fails before the first training step. Resizing the frames can solve that input problem, but later layers still have their own connection limits.</p>
+  <div class="rule-sheet" role="region" aria-label="HiAER-Spike limits enforced by snnsearch">
+    <div><span>Input lines</span><strong>16,000</strong><small>one line per input bit</small></div>
+    <div><span>Neuron fan-in</span><strong>8,159</strong><small>incoming connections</small></div>
+    <div><span>Neuron fan-out</span><strong>4,095</strong><small>outgoing connections</small></div>
+    <div><span>Weights</span><strong>signed 16-bit</strong><small>deployment range [−1, 1]</small></div>
+  </div>
+  <p class="source-note">These are the limits enforced by this repository. <a href="hardware.html#limits">See how each layer is checked</a> and <a href="bits.html#cost">how input bits consume lines</a>.</p>
+</section>
+
+<section id="how">
+  <h2>Candidate workflow</h2>
+  <ol class="workflow-list">
+    <li><strong>Resolve the configuration.</strong><span>Read the dataset's input shape and class count, then turn the YAML settings into explicit layer dimensions.</span></li>
+    <li><strong>Reject impossible geometry.</strong><span>Compute every layer size, input-line count, fan-in, and fan-out before constructing the trainable PyTorch model.</span></li>
+    <li><strong>Train in two phases.</strong><span>Start with ordinary floating-point numbers, then use HiAER-Spike's signed-integer grid and neuron behavior.</span></li>
+    <li><strong>Export and compare.</strong><span>Convert the trained network to HiAER-Spike neuron and connection tables. Then compare its predictions, clip by clip, with <code>IntegerSim</code>, the repository's integer simulator.</span></li>
+    <li><strong>Record the result.</strong><span>Save validation accuracy (accuracy on examples kept out of training), clips where the software paths disagree, network-size counts, and SynOps (spike-triggered additions). Retrain leading configurations with new random seeds before choosing a winner.</span></li>
+  </ol>
+  <p><a href="pipeline.html">Pipeline details, diagrams, and implementation links</a>.</p>
+</section>
+
+<section id="standing">
+  <h2>Recorded result, with its limits</h2>
+  <div class="evidence-row">
+    <div><span>Validation-selected network</span><strong>85.4%</strong><small>246 / 288 test clips</small></div>
+    <div><span>Highest observed test score</span><strong>86.8%</strong><small>250 / 288 test clips</small></div>
+    <div><span>Published HiAER-Spike result</span><strong>68.75%</strong><small>different model and execution setup</small></div>
+  </div>
+  <p>Selected by validation accuracy, network 4 scored 85.4% on the test set. A candidate evaluated later reached 86.8%, but that test result was not used to choose the final network. The published HiAER-Spike paper reports 68.75% under a different model and execution setup, so it provides context rather than a controlled baseline. All reported candidates passed the repository's shape and numeric checks. Their exported PyTorch predictions also matched <code>IntegerSim</code> in the recorded validation comparisons. Physical-board energy and latency were not measured.</p>
+  <p><a href="results.html">Read the protocol, individual candidates, and unresolved uncertainty</a>.</p>
+</section>
+
+<section id="map">
+  <h2>Documentation map</h2>
+  <div class="doc-index">
+    <div><h3>Foundations</h3><p><a href="why.html">Why this project exists</a></p><p><a href="basics.html">Neural networks and SNNs</a></p><p><a href="data.html">Data and evaluation</a></p></div>
+    <div><h3>System</h3><p><a href="pipeline.html">Pipeline and search</a></p><p><a href="settings.html">Search settings</a></p><p><a href="bits.html">Bit encoding</a></p><p><a href="neurons.html">Chip neuron</a></p><p><a href="hardware.html">Hardware constraints</a></p></div>
+    <div><h3>Use and inspect</h3><p><a href="guide.html">Task-based guide</a></p><p><a href="results.html">Results</a></p><p><a href="glossary.html">Glossary</a></p><p><a href="reference.html">Code reference</a></p></div>
+  </div>
+</section>
 </div>
-<p><a href="data.html#frames">Page B</a> shows how a frame is shrunk to fit the input limit, and <a href="hardware.html#limits">page G</a> how every layer is checked.</p>
-</section>
-<section class="reveal" id="how">
-<h2><span class="sec-num">4</span>How the tool works</h2>
-<ol>
-<li>A network is described as a list of settings for its layers, its neurons and its training. A search gives each setting a range and picks networks from those ranges.</li>
-<li>Before any training, the tool works out every layer's size and compares the fan-in, fan-out and axon count with the chip's limits. This is plain arithmetic, so a network that cannot fit is rejected in microseconds.</li>
-<li>Training uses a neuron that follows the chip's update order, whole-number weights, a leak that is a power of two, and batch normalization folded into the weights. The chip then runs exactly the network that was trained.</li>
-<li>Every trained network runs clip by clip through a simulator that does the chip's exact integer arithmetic. A validation set, held back from training, is used to score it and to choose between networks.</li>
-<li>Each candidate network the search builds and trains is called a trial. A balanced first block of trials compares every option fairly. After it, the search concentrates on the options that scored well, stops weak trials early, and retrains the best few before naming a winner.</li>
-</ol>
-<p><a href="pipeline.html">Page C</a> follows one candidate through every stage, and then the search as a whole.</p>
-</section>
-<section class="reveal" id="standing">
-<h2><span class="sec-num">5</span>Where the project stands</h2>
-<div class="result-grid">
-<div><div class="r-k">Chosen by validation</div><div class="r-v accent">85.4%</div><div class="r-s">246 of 288 test clips on the chip simulator, within every chip limit.</div></div>
-<div><div class="r-k">Highest test score</div><div class="r-v">86.8%</div><div class="r-s">250 of 288 test clips. Also fits the chip.</div></div>
-<div><div class="r-k">HiAER-Spike paper</div><div class="r-v">68.75%</div><div class="r-s">The published result on the same test set.</div></div>
-<div><div class="r-k">Goal</div><div class="r-v">90%</div><div class="r-s">On the test set, with a network that fits the chip.</div></div>
-</div>
-<p>The search on the gesture task has trained 135 networks so far, each for up to 80 epochs, passes over the training data (<a href="pipeline.html#so-far">page C</a>). All 130 that trained to the end fit the chip and gave the same answer as the simulator on every validation clip. The other five were stopped early because they were clearly behind. The best five were then trained for 300 epochs, and the four that have finished score 80.6% to 86.8% on test. Three things hold the scores back. The networks overfit, which means they learn the training people instead of the gestures. The clips may still be too short. And each number rests on one or two runs. The networks also do more work than a conventional network of the same shape, which is the next thing to fix. <a href="results.html">Page H</a> explains each number and how far to trust it.</p>
-</section>
-<section class="reveal" id="map">
-<h2><span class="sec-num">6</span>What each page does</h2>
-<div class="cards">
-<a class="card" href="basics.html"><div class="c-num">A</div><div class="c-title">Neural networks, from the ground up</div><div class="c-desc">One neuron, layers, learning, convolutions, spiking neurons and spiking convolutions, flush steps, what spikes cost, how a network of spikes is trained, and the tools that help it train, such as batch norm, dropout, optimizers and losses. Every idea is animated.</div><div class="c-tags"><span>ANN</span><span>CNN</span><span>SNN</span></div></a>
-<a class="card" href="data.html"><div class="c-num">B</div><div class="c-title">Data, testing and augmentation</div><div class="c-desc">The event camera, events into frames, shrinking frames to fit the chip, training, validation and test sets split by person, overfitting, noise, cross-validation and augmentation.</div><div class="c-tags"><span>event camera</span><span>validation</span><span>augmentation</span></div></a>
-<a class="card" href="pipeline.html"><div class="c-num">C</div><div class="c-title">The pipeline, and the search</div><div class="c-desc">One trial stage by stage, through training, the switch to integer weights, writing the network out in the chip's format, and the simulator check. Then the search, with the balanced block, the sampler, early stopping, the finalists and what it has found so far.</div><div class="c-tags"><span>pipeline</span><span>search</span><span>results so far</span></div></a>
-<a class="card" href="settings.html"><div class="c-num">D</div><div class="c-title">Every setting, visualized</div><div class="c-desc">Build a network and watch it change, read a real trial's record name by name, then one card per setting saying what it does, what is tried, and how it moved accuracy.</div><div class="c-tags"><span>builder</span><span>names</span><span>effects</span></div></a>
-<a class="card" href="bits.html"><div class="c-num">E</div><div class="c-title">Bit encoding</div><div class="c-desc">How a pixel's event count reaches the chip one bit per axon, animated, and what each extra bit costs.</div><div class="c-tags"><span>axons</span><span>binary</span><span>SynOps</span></div></a>
-<a class="card" href="neurons.html"><div class="c-num">F</div><div class="c-title">The chip's neuron</div><div class="c-desc">Where the usual training tools and the chip disagree, the update order, the leak and the threshold, and how training matches the chip exactly.</div><div class="c-tags"><span>update order</span><span>leak</span><span>threshold</span></div></a>
-<a class="card" href="hardware.html"><div class="c-num">G</div><div class="c-title">Fitting the chip</div><div class="c-desc">Layer sizes and four ways to measure a network, connection limits, 16-bit weights, removing batch normalization, and training on the integer grid.</div><div class="c-tags"><span>fan-in</span><span>INT16</span><span>folding</span></div></a>
-<a class="card" href="results.html"><div class="c-num">H</div><div class="c-title">Results</div><div class="c-desc">Where the numbers come from, the most accurate networks so far, which of them fit the chip, how much work they do, how far to trust the numbers, and what comes next.</div><div class="c-tags"><span>accuracy</span><span>SynOps</span><span>next</span></div></a>
-<a class="card" href="guide.html"><div class="c-num">GUIDE</div><div class="c-title">Where to look</div><div class="c-desc">Start from a question, such as "I want a more accurate network" or "will this fit the chip", and follow a path of sections to read, commands to run and files to open.</div><div class="c-tags"><span>questions</span><span>commands</span><span>files</span></div></a>
-<a class="card" href="glossary.html"><div class="c-num">GLOSSARY</div><div class="c-title">Every term, in plain words</div><div class="c-desc">Every term on the site that needs a background in machine learning or chips, with a link to where it is explained.</div><div class="c-tags"><span>definitions</span></div></a>
-</div>
-</section>
-</div></main>
-<nav class="foot-nav">
-<a class="next" href="why.html"><span class="dir">Next</span><span class="pg">0 · Why this project exists</span></a>
+</main>
+
+<nav class="foot-nav" aria-label="Next page">
+  <a class="next" href="why.html"><span class="dir">Next</span><span class="pg">Why this project exists</span></a>
 </nav>
 <footer class="site-foot">
-<span>Documentation for <a href="https://github.com/purujain2006/configurable-snn-classifier">configurable-snn-classifier</a></span>
-<span>Interactive demonstrations use the same arithmetic as the tool and are tested against it. For developers: <a href="reference.html">code reference</a>.</span>
+  <span><a href="https://github.com/purujain2006/configurable-snn-classifier">Source and issue tracker</a></span>
+  <span>Interactive calculations are checked against the Python package by <code>tests/test_snn_port.js</code>.</span>
 </footer>
 <script src="assets/site.js"></script>
-<script src="assets/snn.js?v=16000"></script>
-<script src="assets/demo-index.js"></script>
 <script src="assets/glossary-data.js"></script>
 <script src="assets/gloss.js"></script>
 </body>

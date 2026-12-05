@@ -1,137 +1,116 @@
-// Fails if a technical term is used in prose before the site defines it.
-// Reading order is the page order in the nav, then position within the page.
+// Checks that technical terms have maintained definitions and valid teaching links.
+// The site has several reading routes, so a single global "first use" order is not assumed.
 const fs = require('fs'), path = require('path');
 const DOCS = path.join(__dirname, '..', '..', 'docs');
-const ORDER = ['index.html', 'why.html', 'basics.html', 'data.html', 'pipeline.html', 'settings.html',
-               'bits.html', 'neurons.html', 'hardware.html', 'results.html', 'guide.html'];
 
-// term -> the exact markup that constitutes its definition
-const TERMS = [
-  ['neuromorphic',       'index.html',        'neuromorphic computer, meaning one built'],
-  ['FPGA',               'index.html',        'FPGAs, chips whose circuits can be reprogrammed'],
-  [' spike',             'index.html',        'A spike is a single event'],
-  ['membrane potential', 'index.html',        'class="term">membrane potential<'],
-  ['leaky integrate',    'index.html',        '<strong>leaky integrate-and-fire</strong>'],
-  ['synapse',            'index.html',        '<dt>synapse</dt>'],
-  ['axon',               'index.html',        '<dt>axon</dt>'],
-  ['fan-in',             'index.html',        '<dt>fan-in</dt>'],
-  ['fan-out',            'index.html',        '<dt>fan-out</dt>'],
-  ['INT16',              'index.html',        '<dt>INT16</dt>'],
-  ['batch normalization','index.html',        'the layer that rescales each channel during training'],
-  ['folding',            'index.html',        'a step called folding'],
-  ['bias neuron',        'index.html',        '<em>bias neuron</em>'],
-  ['validation',         'index.html',        'A validation set, held back from training'],
-  ['convolutional',      'index.html',        'which slide small learned filters'],
-  ['epoch',              'index.html',        'epochs, passes over the training data'],
-  ['surrogate',          'why.html',          '<strong>surrogate gradient</strong>'],
-  ['straight-through',   'basics.html',       '<em>straight-through estimator</em>'],
-  ['global average pool','basics.html',       'class="term">Global average pooling<'],
-  ['dropout',            'basics.html',       '<dt>Dropout</dt><dd>On every training step'],
-  ['tdBN',               'basics.html',       '<strong>tdBN</strong>, threshold-dependent'],
-  ['TET',                'basics.html',       '<strong>TET</strong>, temporal efficient training'],
-  ['momentum',           'basics.html',       '<strong>Momentum</strong> keeps a running average'],
-  ['Adam',               'basics.html',       '<strong>Adam</strong> (Kingma and Ba, 2014)'],
-  ['cross-validation',   'data.html',         '<strong>K-fold cross-validation</strong>'],
-  ['overfitting',        'index.html',        'The networks overfit, which means they learn the training people'],
-  ['SynOp',              'basics.html',       'class="term">synaptic operation</span> (SynOp)'],
-  ['weight scale',       'hardware.html',     'The weight scale α says'],
-  ['flush',              'basics.html',       'class="term">flush steps<'],
-  ['hyperparameter',     'why.html',          '(often called settings on this site)'],
-  ['simulator',          'index.html',        'a simulator, a program that computes exactly what the chip would'],
-  ['export',             'why.html',          '<strong>exported</strong>, written out'],
-  [' trial',             'index.html',        'the search builds and trains is called a trial'],
-];
+const window = {};
+eval(fs.readFileSync(path.join(DOCS, 'assets', 'glossary-data.js'), 'utf8'));
+const glossary = window.GLOSSARY || [];
+const byId = new Map(glossary.map(term => [term.id, term]));
+let failures = 0;
 
-// Words that must never appear in prose at all.
-const BANNED = [
-  ['synaptic',     'use "connection"'],
-  ['receptive field', 'say what it means instead'],
-  ['pre-neuron',   'say "input to the neuron"'],
-  ['logit',        'say "class score"'],
-];
-
-//031749
-// The one place the hardware term is named on purpose, matched on block text.
-const BANNED_EXEMPT = [
-  /^\s*Hardware documentation calls the table the routing table/,
-  // SynOps stands for synaptic operations. That is the term the literature
-  // uses and the reason the metric is comparable across platforms, so the
-  // house preference for "connection" does not apply to the name itself.
-  /synaptic operation/i,
-];
-
-// Blank out regions with equal-length spaces so every index stays valid
-// against the ORIGINAL file. Replacing with shorter text would shift them.
-function blank(html, re) {
-  return html.replace(re, m => ' '.repeat(m.length));
+function fail(message) {
+  console.log(`  FAIL ${message}`);
+  failures++;
 }
-// `skipLede` drops the page's opening summary. A lede naming the topics its own
-// page goes on to define is doing its job, not using a term prematurely.
-function prose(html, skipLede) {
-  let h = html;
-  const strip = [/<script[\s\S]*?<\/script>/gi, /<style[\s\S]*?<\/style>/gi,
-                 /<pre[\s\S]*?<\/pre>/gi, /<svg[\s\S]*?<\/svg>/gi,
-                 /<div class="c-tags">[\s\S]*?<\/div>/gi, /<code[\s\S]*?<\/code>/gi];
-  if (skipLede) strip.push(/<p class="lede">[\s\S]*?<\/p>/gi);
-  for (const re of strip) h = blank(h, re);
-  const out = [];
-  const re = /<(p|li|dd|dt|h1|h2|h3|td|span class="demo-sub")\b[^>]*>([\s\S]*?)<\/(?:p|li|dd|dt|h1|h2|h3|td|span)>/gi;
-  let m;
-  while ((m = re.exec(h))) out.push({ text: m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), at: m.index, end: m.index + m[0].length });
-  return out;
+
+function targetExists(target) {
+  const [file, anchor] = target.split('#');
+  const full = path.join(DOCS, file);
+  if (!fs.existsSync(full)) return false;
+  if (!anchor) return true;
+  const html = fs.readFileSync(full, 'utf8');
+  return new RegExp(`\\bid=["']${anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`).test(html);
 }
-const lineOf = (s, i) => s.slice(0, i).split('\n').length;
 
-let fail = 0;
-const raw = {}, order = {};
-ORDER.forEach((f, i) => {
-  const p = path.join(DOCS, f);
-  if (fs.existsSync(p)) { raw[f] = fs.readFileSync(p, 'utf8'); order[f] = i; }
-});
-
-// ---- 1. every term is defined before it is used ----
-for (const [term, defFile, defMark] of TERMS) {
-  const defIdx = (raw[defFile] || '').indexOf(defMark);
-  if (defIdx < 0) { console.log(`  FAIL definition for "${term}" not found in ${defFile}`); fail++; continue; }
-  const defPos = order[defFile] * 1e9 + defIdx;
-  const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-  let firstPos = Infinity, firstEnd = Infinity, where = '';
-  for (const f of ORDER) {
-    if (!raw[f]) continue;
-    for (const b of prose(raw[f], true)) {
-      if (rx.test(b.text)) {
-        const pos = order[f] * 1e9 + b.at;
-        if (pos < firstPos) { firstPos = pos; firstEnd = order[f] * 1e9 + b.end; where = `${f}:${lineOf(raw[f], b.at)}`; }
-        break;
-      }
-    }
-    if (firstPos < Infinity) break;
+console.log(`Glossary: ${glossary.length} terms`);
+for (const term of glossary) {
+  if (!term.id || !term.t || !term.d || !term.see) {
+    fail(`incomplete glossary record ${JSON.stringify(term)}`);
+    continue;
   }
-  if (firstPos === Infinity) continue;
-  // A definition inside the very block that first uses the term counts as defined.
-  if (defPos > firstEnd) {
-    console.log(`  FAIL "${term}" first used at ${where}, but defined later in ${defFile}`);
-    fail++;
-  } else {
-    console.log(`  ok   ${term.padEnd(20)} defined ${defFile.padEnd(18)} first used ${where}`);
-  }
+  if (term.d.trim().length < 20) fail(`${term.id}: definition is too short to explain the term`);
+  if (!targetExists(term.see)) fail(`${term.id}: teaching link does not resolve (${term.see})`);
 }
 
-// ---- 2. banned words absent from prose ----
-console.log('');
-for (const f of ORDER) {
-  if (!raw[f]) continue;
-  for (const b of prose(raw[f])) {
-    if (BANNED_EXEMPT.some(rx => rx.test(b.text))) continue;
-    for (const [word, advice] of BANNED) {
-      if (new RegExp(`\\b${word}`, 'i').test(b.text)) {
-        console.log(`  FAIL ${f}:${lineOf(raw[f], b.at)} uses banned "${word}" — ${advice}`);
-        console.log(`       "${b.text.trim().slice(0, 110)}"`);
-        fail++;
-      }
+let refreshers = 0;
+for (const file of fs.readdirSync(DOCS).filter(name => name.endsWith('.html'))) {
+  const html = fs.readFileSync(path.join(DOCS, file), 'utf8');
+  for (const match of html.matchAll(/<details class="refresh" data-terms="([^"]+)"/g)) {
+    refreshers++;
+    for (const id of match[1].split(',').map(value => value.trim())) {
+      if (!byId.has(id)) fail(`${file}: refresher uses unknown glossary id "${id}"`);
     }
   }
 }
+console.log(`Refreshers: ${refreshers}`);
 
-console.log(fail === 0 ? '\nJARGON CHECK PASSED' : `\n${fail} JARGON FAILURES`);
-process.exit(fail ? 1 : 0);
+// These local explanations are prerequisites for the three advertised routes.
+const required = [
+  ['index.html', 'Outside the current scope', 'project boundary'],
+  ['index.html', 'New to machine learning', 'beginner route'],
+  ['index.html', "HiAER-Spike's limits", 'named target in the overview headline'],
+  ['index.html', 'a neuromorphic computing system built at UC San Diego', 'HiAER-Spike definition'],
+  ['index.html', 'examples kept out of training', 'validation-data definition'],
+  ['index.html', "this repository's software implementation of the target arithmetic", 'IntegerSim definition'],
+  ['index.html', 'An FPGA is a chip whose circuits can be reconfigured', 'FPGA definition'],
+  ['basics.html', 'An artificial neuron is a small calculation', 'artificial-neuron definition'],
+  ['bits.html', 'Each HiAER-Spike input line carries one bit', 'named hardware on direct entry'],
+  ['basics.html', 'surrogate gradient', 'SNN training bridge'],
+  ['data.html', 'Training, validation and test', 'evaluation split'],
+  ['pipeline.html', 'Each candidate is a <span class="term">trial</span>', 'trial definition'],
+  ['neurons.html', 'fire, reset, leak, integrate', 'chip update order'],
+  ['hardware.html', 'not include memory traffic', 'SynOps measurement boundary'],
+  ['results.html', 'not a physical-board run', 'software/hardware result boundary'],
+];
+for (const [file, marker, label] of required) {
+  const html = fs.readFileSync(path.join(DOCS, file), 'utf8');
+  if (!html.includes(marker)) fail(`${file}: missing ${label}`);
+}
+
+const forbiddenOverview = [
+  ["the chip's limits", 'unnamed hardware in the overview headline'],
+  ['the device format', 'unnamed export format in the overview'],
+  ['from the FPGA', 'unnamed FPGA in the overview boundary'],
+  ['The first number', 'positional result reference'],
+  ['The second is', 'positional result reference'],
+  ['The published number', 'positional result reference'],
+];
+const overview = fs.readFileSync(path.join(DOCS, 'index.html'), 'utf8');
+for (const [marker, label] of forbiddenOverview) {
+  if (overview.includes(marker)) fail(`index.html: ${label} (found "${marker}")`);
+}
+
+for (const term of glossary) {
+  if (/\bthe chip\b/i.test(term.d)) fail(`${term.id}: standalone definition uses unnamed "the chip"`);
+  if (/\bthe search\b/i.test(term.d)) fail(`${term.id}: standalone definition uses unnamed "the search"`);
+  if (/\bthe project(?:'s)?\b/i.test(term.d)) fail(`${term.id}: standalone definition uses unnamed "the project"`);
+}
+
+const forbiddenTone = [
+  [/\bread it top to bottom\b/i, 'reader choreography'],
+  [/\beach step is a problem\b/i, 'problem/idea narrative scaffold'],
+  [/\bthe new problem\b/i, 'repeated narrative transition'],
+  [/\bthe story in one picture\b/i, 'storybook framing'],
+  [/\bevery part of this project\b/i, 'sweeping project framing'],
+  [/\bevery idea comes with\b/i, 'sweeping feature promise'],
+  [/\bpicture you can play with\b/i, 'toy-like interaction promise'],
+  [/\bthis page (?:shows|explains|covers|works out|connects)\b/i, 'page self-narration'],
+  [/\bthe rest of this page shows\b/i, 'page self-narration'],
+  [/\beach route ends at the same implementation\b/i, 'reading-route narration'],
+  [/\bfollow one candidate\b/i, 'guided-journey wording'],
+  [/\bchoose the shortest useful path\b/i, 'guided-path wording'],
+  [/\bstart with a weighted sum\b/i, 'reader-directed introduction'],
+];
+for (const file of fs.readdirSync(DOCS).filter(name => name.endsWith('.html'))) {
+  const html = fs.readFileSync(path.join(DOCS, file), 'utf8');
+  for (const [pattern, label] of forbiddenTone) {
+    if (pattern.test(html)) fail(`${file}: ${label} (${pattern})`);
+  }
+}
+
+if (failures) {
+  console.log(`\n${failures} JARGON FAILURES`);
+  process.exit(1);
+}
+console.log('\nJARGON CHECK PASSED');

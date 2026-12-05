@@ -4,12 +4,9 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Neural networks, from the ground up</title>
-<meta content="What an artificial neuron computes, how networks learn, how convolutional networks read images, and how spiking networks do the same job with spikes over time. Every idea comes with an interactive picture." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<title>From artificial neurons to spiking networks</title>
+<meta content="A visual introduction to artificial neurons, training, convolution, membrane state, spikes, and time-dependent classification." name="description"/>
+<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link href="assets/style.css" rel="stylesheet"/>
 <link href="assets/learn.css" rel="stylesheet"/>
@@ -18,8 +15,8 @@
 <header class="hero">
 <div class="hero-inner">
 <p class="kicker">Start here · A</p>
-<h1>Neural networks, from the ground up</h1>
-<p class="lede">What an artificial neuron computes, how a network of them learns, why image networks slide small filters across the picture, and what changes when neurons talk in spikes instead of numbers. Every idea comes with a picture you can play with.</p>
+<h1>From artificial neurons to spiking networks</h1>
+<p class="lede">An artificial neuron computes a weighted sum. Neural networks arrange those calculations into trainable layers, and convolutional networks reuse small filters across an image. Spiking networks add persistent state, discrete events, and time. <code>snnsearch</code> implements those parts under HiAER-Spike's constraints.</p>
 </div>
 </header>
 <main class="with-toc">
@@ -287,7 +284,8 @@
 </div>
 <div class="demo-note"><p>Press sweep and watch the staircase. It is flat at zero for weak inputs, then jumping in steps of 1/T, then flat again at one spike per step. More frames make the steps finer but cost more time and work on the chip. Without a leak and with the overshoot carried over, the staircase hugs the line, but the chip resets to zero and leaks, so its staircase sits further from the line.</p></div>
 </div>
-<p>Every layer passes its rounded answer on to the next, so the errors compound through the network. This is the main reason a spiking network usually scores somewhat below an ordinary network of the same shape, and why converting an already trained ordinary network into a spiking one loses accuracy. Training the network as a spiking network from the start, as this project does, lets the weights adapt to these limits, which recovers much of the gap but not all of it. The all-or-nothing spike is also why training needs a trick to compute gradients (A.10).</p>
+<p>Each layer receives a rounded output from the one before it, so small errors accumulate. This loss of precision can lower the score of a spiking network relative to an ordinary network of the same shape. Converting a finished ordinary network is especially vulnerable because its weights were optimized before the rounding rules were introduced.</p>
+<p>Training the network as a spiking network from the start lets its weights adapt to the rounding. That addresses the representation error, but it creates a separate training problem. A discrete spike has no useful ordinary gradient. <a href="#surrogate">A.10</a> explains the surrogate gradient used in its place.</p>
 <div class="callout key"><span class="callout-title">Is this what limits accuracy here?</span>
 <p>Mostly not. The networks here reach 90 to 99% accuracy on their own training data, so turning numbers into spikes does not stop them from learning the gestures. What holds validation accuracy below about 80% is overfitting. The networks learn the 19 training people instead of the gestures (<a href="data.html#overfit">page B</a>). Binarizing still costs something, and more frames would shrink that cost at the price of time and energy on the chip.</p></div>
 </section>
@@ -412,7 +410,7 @@
 <div class="play-row"><span class="readout" id="tet-readout"></span></div>
 </div>
 </div>
-<div class="recap"><strong>In short</strong><p>An artificial neuron is a weighted sum and an activation, and a network is layers of them, trained by gradient descent on a loss. Convolutions reuse small kernels across the picture, stride and pooling shrink the maps, and the head turns maps into class scores. Spiking neurons and spiking convolutions do the same job with spikes over time, firing, resetting, leaking and integrating, and the network's answer is the count of its output spikes. Squeezing numbers into spikes rounds them and costs some accuracy. Training uses a smooth stand-in for the spike's slope. Batch norm keeps each layer's values in a steady range, dropout, weight decay and label smoothing make memorizing harder, momentum and Adam take better steps, and the loss scores either the clip's total spike count or every step.</p></div>
+<div class="recap"><strong>From artificial neurons to this model</strong><p>An artificial neuron computes a weighted sum and applies an activation. A neural network stacks those calculations and trains their weights by reducing a loss. Convolutional layers reuse small kernels across an image, while stride and pooling reduce the map size.</p><p>A spiking network keeps the same broad structure but communicates with spikes over time. Its neurons keep state, fire, reset, and leak. The output class is chosen from the output neurons' spike counts.</p><p>Discrete spikes introduce rounding and remove the ordinary gradient used for training. This project trains with the spikes present and uses a surrogate gradient for the backward pass. Batch normalization controls scale, while dropout, weight decay, and label smoothing reduce memorization. The optimizer controls how weights move, and the loss determines whether the output is scored over the whole clip or at each step.</p></div>
 </section>
 
 

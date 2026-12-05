@@ -11,7 +11,7 @@
 
   const SKIP = "a, code, pre, kbd, h1, h2, h3, h4, button, label, select, option, output, svg, script, style, " +
     "summary, .nav, .toc, .foot-nav, footer, .site-foot, .aka-head, .aka-sub, .seg, .stat, .kicker, .c-tags, .c-num, " +
-    ".gl, .demo-tag, .demo-title, .verdict-tag, .check-list, .mm-kind, .readout, .formula, .tbl th, .sc-range, .eb-row, .legend, .refresh";
+    ".gl, .demo-tag, .demo-title, .verdict-tag, .check-list, .mm-kind, .readout, .formula, .tbl th, .sc-range, .eb-row, .legend, .refresh, .rule-sheet, .evidence-row";
   const byAlias = new Map();
   const sens = [], insens = [];
   G.forEach(g => g.a.forEach(a => {

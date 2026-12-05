@@ -25,11 +25,8 @@ const page = `<!DOCTYPE html>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Glossary</title>
-<meta content="Every term on this site that needs a background in machine learning or chips, in plain words, why it exists, and a link to where it is explained." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<meta content="Definitions for the machine-learning, spiking-network, and hardware terms used by this project." name="description"/>
+<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link href="assets/style.css" rel="stylesheet"/>
 </head>
@@ -37,8 +34,8 @@ const page = `<!DOCTYPE html>
 <header class="hero">
 <div class="hero-inner">
 <p class="kicker">Glossary</p>
-<h1>Every term, in plain words</h1>
-<p class="lede">Each term below is underlined with dots the first time it appears on a page, and pointing at it there shows this definition. Most also say why the thing exists, meaning the problem that led someone to invent it. The link after each one goes to where the site explains it in full.</p>
+<h1>snnsearch and HiAER-Spike glossary</h1>
+<p class="lede">Definitions for the machine-learning, spiking-network, and HiAER-Spike terms used by <code>snnsearch</code>. A dotted underline opens a short definition in place. Each entry links to the page that explains the mechanism or its use in this repository.</p>
 </div>
 </header>
 <main>

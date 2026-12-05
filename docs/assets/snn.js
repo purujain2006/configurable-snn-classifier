@@ -1,13 +1,7 @@
-/* ============================================================
-   snn.js — faithful JavaScript ports of the torch-free math in
-   the snnsearch package (config, planning, hardware, cost): shape planning,
-   feasibility, the cost model, and the INT16 deployment grid.
-
-   Every function mirrors its Python counterpart line-for-line so
-   the interactive demos on this site compute the SAME numbers the
-   real code does. Verified against snnsearch outputs (see
-   tests/test_snn_port.js in the repo).
-   ============================================================ */
+/* Browser implementations of the package's torch-free calculations: network
+   planning, hardware checks, structural counts, quantization, and neuron
+   updates. tests/test_snn_port.js compares representative outputs with the
+   Python package. Keep behavior aligned when either implementation changes. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.SNN = factory();

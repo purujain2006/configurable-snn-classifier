@@ -1,12 +1,8 @@
-/* site.js — shared chrome: nav, table of contents, reveal animations,
-   and small canvas plotting helpers used by the interactive demos. */
+/* Shared navigation, tables of contents, themes, and chart helpers. */
 (function () {
   "use strict";
 
-  /* ---------- theme ----------
-     Light by default. The dark theme is the site's first look, kept as an
-     option. Each page's head sets data-theme before the CSS paints, so there is
-     no flash; the demos read their colors from the same CSS tokens. */
+  /* Keep the theme choice in local storage. Each page applies it before paint. */
   const root = document.documentElement;
   function savedTheme() { try { return localStorage.getItem("theme") === "dark" ? "dark" : "light"; } catch (e) { return "light"; } }
   if (savedTheme() === "dark") root.dataset.theme = "dark";
@@ -14,7 +10,7 @@
   const tok = name => css.getPropertyValue(name).trim();
   const C = {
     text: tok("--text"), dim: tok("--text-dim"), muted: tok("--muted"), faint: tok("--viz-faint"),
-    accent: tok("--accent"), accentDim: tok("--accent-dim"), rust: tok("--series-2"), green: tok("--viz-green"),
+    accent: tok("--motion-accent") || tok("--accent"), accentDim: tok("--motion-accent-dim") || tok("--accent-dim"), rust: tok("--series-2"), green: tok("--viz-green"),
     red: tok("--viz-red"), orange: tok("--viz-orange"), s1: tok("--series-1"), s4: tok("--series-4"),
     line: tok("--line"), lineSoft: tok("--line-soft"), lineStrong: tok("--line-strong"),
     bg: tok("--viz-bg"), cell: tok("--viz-cell"), panel: tok("--viz-panel"), mid: tok("--viz-mid"), ink: tok("--ink"),
@@ -40,8 +36,8 @@
   }
   /* color words in the prose name the color the active theme draws */
   const COLOR_NAMES = {
-    light: { accent: "blue", rust: "orange", orange: "orange", s1: "dark gray", muted: "gray", red: "red", green: "green" },
-    dark: { accent: "amber", rust: "rust", orange: "terracotta", s1: "pale", muted: "gray", red: "red", green: "green" }
+    light: { accent: "teal", rust: "rose", orange: "orange", s1: "dark gray", muted: "gray", red: "red", green: "green" },
+    dark: { accent: "violet", rust: "pink", orange: "orange", s1: "pale", muted: "gray", red: "red", green: "green" }
   };
   function nameColors() {
     const names = COLOR_NAMES[root.dataset.theme === "dark" ? "dark" : "light"];
@@ -59,22 +55,27 @@
   }
 
   /* ---------- navigation ---------- */
-  const PAGES = [
-    ["index.html", "", "Home"],
-    ["why.html", "0", "Why"],
-    ["basics.html", "A", "Basics"],
-    ["data.html", "B", "Data and testing"],
-    ["pipeline.html", "C", "Pipeline and search"],
-    ["settings.html", "D", "Settings"],
-    ["bits.html", "E", "Bit encoding"],
-    ["neurons.html", "F", "The neuron"],
-    ["hardware.html", "G", "Fitting the chip"],
-    ["results.html", "H", "Results"],
-    ["guide.html", "?", "Guide"],
-    ["glossary.html", "Aa", "Glossary"]
+  const PRIMARY = [
+    ["index.html", "Overview", ["index.html", "why.html"]],
+    ["basics.html", "Learn", ["basics.html", "data.html", "bits.html", "neurons.html"]],
+    ["pipeline.html", "Search", ["pipeline.html", "settings.html", "hardware.html"]],
+    ["results.html", "Results", ["results.html"]],
+    ["guide.html", "Use the tool", ["guide.html", "reference.html", "glossary.html"]]
   ];
-  // The code reference stays reachable from the home page footer and the guide.
-  // The code reference stays reachable from the home page footer, outside the reading path.
+  const ALL_DOCS = [
+    ["why.html", "0", "Why this project exists"],
+    ["basics.html", "A", "Neural-network basics"],
+    ["data.html", "B", "Data and evaluation"],
+    ["pipeline.html", "C", "Pipeline and search"],
+    ["settings.html", "D", "Search settings"],
+    ["bits.html", "E", "Bit encoding"],
+    ["neurons.html", "F", "Chip neuron"],
+    ["hardware.html", "G", "Hardware constraints"],
+    ["results.html", "H", "Results"],
+    ["guide.html", "", "User guide"],
+    ["glossary.html", "", "Glossary"],
+    ["reference.html", "", "Code reference"]
+  ];
 
   function currentPage() {
     const p = location.pathname.split("/").pop();
@@ -84,20 +85,24 @@
   function buildNav() {
     const nav = document.createElement("nav");
     nav.className = "nav";
+    nav.setAttribute("aria-label", "Primary");
     const cur = currentPage();
-    const links = PAGES.map(([href, num, label]) =>
-      `<a href="${href}" class="${href === cur ? "active" : ""}"><span class="num">${num}</span>${label}</a>`
+    const links = PRIMARY.map(([href, label, members]) =>
+      `<a href="${href}" class="${members.includes(cur) ? "active" : ""}">${label}</a>`
+    ).join("");
+    const menu = ALL_DOCS.map(([href, code, label]) =>
+      `<a href="${href}" class="${href === cur ? "active" : ""}>${code ? `<span>${code}</span>` : ""}${label}</a>`
     ).join("");
     nav.innerHTML = `
-      <a class="nav-logo" href="index.html">
-        <svg class="mark" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 22h5l3-13 4 19 3-11h4l2 5h7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg><span>SNN <span style="color:var(--faint);">/</span> Silicon</span>
+      <a class="nav-logo" href="index.html" aria-label="snnsearch home">
+        <img class="mark" src="assets/mark.svg" width="24" height="24" alt=""><span>snnsearch</span>
       </a>
+      <div class="nav-product">HiAER-Spike classifier search</div>
       <div class="nav-links">${links}</div>
-      <a class="nav-gh" href="https://github.com/purujain2006/configurable-snn-classifier" aria-label="GitHub" title="View the code on GitHub">
-        <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
-        </svg>
-      </a>
+      <details class="nav-more">
+        <summary>All docs</summary>
+        <div class="nav-menu">${menu}<a href="https://github.com/purujain2006/configurable-snn-classifier">GitHub repository</a></div>
+      </details>
       <button class="nav-theme" type="button" aria-label="${root.dataset.theme === "dark" ? "Use the light theme" : "Use the dark theme"}" title="${root.dataset.theme === "dark" ? "Light theme" : "Dark theme"}">
         ${root.dataset.theme === "dark"
           ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>`
@@ -105,6 +110,63 @@
       </button>`;
     nav.querySelector(".nav-theme").addEventListener("click", toggleTheme);
     document.body.prepend(nav);
+  }
+
+  /* A quiet progress cue for long technical pages. It reports position without
+     adding another control or animating content into view. */
+  function buildReadingProgress() {
+    const nav = document.querySelector('.nav');
+    if (!nav) return;
+    const bar = document.createElement('div');
+    bar.className = 'reading-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    nav.append(bar);
+
+    let queued = false;
+    const update = () => {
+      const page = document.documentElement;
+      const remaining = page.scrollHeight - window.innerHeight;
+      const amount = remaining > 0 ? Math.min(1, Math.max(0, window.scrollY / remaining)) : 1;
+      bar.style.setProperty('--reading-progress', amount);
+      queued = false;
+    };
+    const queue = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', queue, {passive: true});
+    window.addEventListener('resize', queue);
+  }
+
+  /* Let the specular highlight track the pointer across glass surfaces. */
+  function glassLight() {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const selector = [
+      '.demo', '.rule-sheet', '.evidence-row', '.set-card',
+      '.technical-details', '.reading-notes', '.figure', '.tbl-wrap', '.term-block',
+      '.formula', '.stage-cap'
+    ].join(',');
+    document.querySelectorAll(selector).forEach(surface => {
+      surface.classList.add('glass-surface');
+      let frame = 0, x = 0, y = 0;
+      surface.addEventListener('pointermove', event => {
+        const box = surface.getBoundingClientRect();
+        x = event.clientX - box.left;
+        y = event.clientY - box.top;
+        if (frame) return;
+        frame = requestAnimationFrame(() => {
+          surface.style.setProperty('--glass-x', `${x}px`);
+          surface.style.setProperty('--glass-y', `${y}px`);
+          frame = 0;
+        });
+      }, {passive: true});
+      surface.addEventListener('pointerleave', () => {
+        surface.style.removeProperty('--glass-x');
+        surface.style.removeProperty('--glass-y');
+      });
+    });
   }
 
   /* ---------- table of contents (from h2[id]) ---------- */
@@ -138,16 +200,6 @@
       });
     }, { rootMargin: "-15% 0px -70% 0px" });
     heads.forEach(h => obs.observe(h));
-  }
-
-  /* ---------- reveal on scroll ---------- */
-  function reveals() {
-    const els = document.querySelectorAll(".reveal");
-    if (!("IntersectionObserver" in window)) { els.forEach(e => e.classList.add("vis")); return; }
-    const obs = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add("vis"); obs.unobserve(e.target); } });
-    }, { threshold: 0.06 });
-    els.forEach(e => obs.observe(e));
   }
 
   /* ---------- canvas helpers ---------- */
@@ -347,6 +399,8 @@
       document.body.prepend(skip);
     }
     buildNav();
+    buildReadingProgress();
+    glassLight();
     nameColors();
     buildTOC();
     demoControls();
@@ -362,7 +416,6 @@
       const heading = table.closest("section")?.querySelector("h2");
       table.setAttribute("aria-label", `${heading?.textContent.trim() || "Data"}, table ${index + 1}`);
     });
-    reveals();
   });
 
   window.Site = { setupCanvas, linePlot, barChart, PALETTE, niceTicks, C, a, rgb, toggleTheme };

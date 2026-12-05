@@ -6,10 +6,7 @@
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>The neuron</title>
 <meta content="HiAER-Spike&#x27;s neuron rebuilt for training: its update order, power-of-two leak, threshold range, and how a spiking network can still learn." name="description"/>
-<link href="data:image/svg+xml,&lt;svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'&gt;&lt;rect width='32' height='32' fill='%23000'/&gt;&lt;path d='M3 22h5l3-13 4 19 3-11h4l2 5h5' fill='none' stroke='%23e0a94f' stroke-width='2.4' stroke-linejoin='round'/&gt;&lt;/svg&gt;" rel="icon"/>
-<link href="https://fonts.googleapis.com" rel="preconnect"/>
-<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<link href="assets/mark.svg" rel="icon" type="image/svg+xml"/>
 <script>try{if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link href="assets/style.css" rel="stylesheet"/>
 <link href="assets/learn.css" rel="stylesheet"/>
@@ -18,20 +15,20 @@
 <header class="hero">
 <div class="hero-inner">
 <p class="kicker">In depth · F</p>
-<h1>The chip's neuron</h1>
-<p class="lede">HiAER-Spike runs one kind of neuron, with a fixed update order, a leak that must be a power of two, and a threshold limited to (0, 1]. This page shows how training rebuilds that neuron exactly, so the chip produces the same spikes the trained network did.</p>
+<h1>HiAER-Spike's neuron</h1>
+<p class="lede">HiAER-Spike uses a fixed update order, a power-of-two leak, and a threshold in (0, 1]. <code>snnsearch</code> applies those rules during training and checks that its floating-point and integer software paths agree.</p>
 </div>
 </header>
 <main class="with-toc">
 <div class="wrap">
-<details class="refresh" data-terms="lif,membrane-potential,leak,threshold,spike,timestep,surrogate,int16"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">leaky integrate-and-fire · membrane potential · leak · threshold · spike · timestep · surrogate gradient · INT16</span></summary><dl class="rf-dl"><dt>leaky integrate-and-fire (LIF)</dt><dd>The spiking neuron used here. Each step it fires if its potential is above the threshold, resets, leaks, then adds its new input. <a href="basics.html#snn">A.5</a></dd><dt>membrane potential</dt><dd>The one number a spiking neuron keeps. It rises with input, leaks over time, and the neuron fires when it passes the threshold. <a href="basics.html#snn">A.5</a></dd><dt>leak (τ)</dt><dd>How fast a spiking neuron's potential fades, set by τ (tau). Each step it loses 1/τ of itself. On the chip τ must be a power of two. <a href="basics.html#snn">A.5</a></dd><dt>threshold (θ)</dt><dd>The potential a spiking neuron must exceed to fire, written θ (theta). On the chip it lies between 0 and 1. <a href="basics.html#snn">A.5</a></dd><dt>spike</dt><dd>A single all-or-nothing signal. At each step a neuron either fires or it does not. <a href="basics.html#snn">A.5</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>surrogate gradient</dt><dd>A smooth stand-in for the slope of a spike, used only while computing gradients, so a spiking network can be trained. <a href="basics.html#surrogate">A.10</a></dd><dt>INT16 (16-bit integer)</dt><dd>A whole number stored in 16 bits, from −32,767 to 32,767. Every weight and threshold on the chip is one, with 32,767 standing for 1.0. <a href="hardware.html#int16">G.4</a></dd></dl></details>
+<details class="refresh" data-terms="lif,membrane-potential,leak,threshold,spike,timestep,surrogate,int16"><summary><span class="rf-k">Forgot some of these?</span><span class="rf-list">leaky integrate-and-fire · membrane potential · leak · threshold · spike · timestep · surrogate gradient · INT16</span></summary><dl class="rf-dl"><dt>leaky integrate-and-fire (LIF)</dt><dd>The spiking neuron used here. Each step it fires if its potential is above the threshold, resets, leaks, then adds its new input. <a href="basics.html#snn">A.5</a></dd><dt>membrane potential</dt><dd>The one number a spiking neuron keeps. It rises with input, leaks over time, and the neuron fires when it passes the threshold. <a href="basics.html#snn">A.5</a></dd><dt>leak (τ)</dt><dd>How fast a spiking neuron's potential fades, set by τ (tau). Each step it loses 1/τ of itself. On HiAER-Spike, τ must be a power of two. <a href="basics.html#snn">A.5</a></dd><dt>threshold (θ)</dt><dd>The potential a spiking neuron must exceed to fire, written θ (theta). On HiAER-Spike it lies between 0 and 1. <a href="basics.html#snn">A.5</a></dd><dt>spike</dt><dd>A single all-or-nothing signal. At each step a neuron either fires or it does not. <a href="basics.html#snn">A.5</a></dd><dt>timestep</dt><dd>One tick of the clock in a spiking network. Every layer updates once per step. <a href="basics.html#snn">A.5</a></dd><dt>surrogate gradient</dt><dd>A smooth stand-in for the slope of a spike, used only while computing gradients, so a spiking network can be trained. <a href="basics.html#surrogate">A.10</a></dd><dt>INT16 (16-bit integer)</dt><dd>A whole number stored in 16 bits, from −32,767 to 32,767. Every HiAER-Spike weight and threshold is stored this way, with 32,767 standing for 1.0. <a href="hardware.html#int16">G.4</a></dd></dl></details>
 
 <section class="reveal" id="intro">
 <h2><span class="sec-num">F.1</span>Why the neuron needs its own page</h2>
-<p><a href="basics.html#snn">Page A</a> introduced the leaky integrate-and-fire neuron and the order the chip runs it in, which is fire, reset, leak, integrate. A trained network only works on the chip if training uses that exact neuron, down to the rounding. This page covers the three places where the usual training tools and the chip disagree. They are the order of the four steps, the leak, and the range of the threshold.</p>
+<p><a href="basics.html#snn">Page A</a> introduced the leaky integrate-and-fire neuron and HiAER-Spike's update order: fire, reset, leak, integrate. Training must match that order and its rounding. Standard training libraries differ in three places: update order, leak calculation, and threshold range.</p>
 </section>
 <section class="reveal" id="order">
-<h2><span class="sec-num">F.2</span>Matching the chip's update order</h2>
+<h2><span class="sec-num">F.2</span>Matching HiAER-Spike's update order</h2>
 <p>The training code is built on SpikingJelly, a PyTorch library for spiking networks. Its LIF neuron differs from the chip's in two ways. It adds the input before testing the threshold, so a spike can come in the same step as the input that caused it. It also shrinks the input by the leak, computing <code>v += (x − v)/τ</code>, so at τ = 4 the neuron receives a quarter of each input.</p>
 <p>A network trained with the library neuron and then run on the chip would see different spike timing and a different input scale in every layer, and the error grows with depth. So the tool trains with its own neuron, which runs the chip's order exactly. It fires, resets, leaks and integrates, with the input added at full size, the strict comparison against θ, and the leak rounded down on the chip's integer grid. It is the only neuron the tool builds, so training and the chip use the same rule and produce the same spikes.</p>
 <p>The demo drives both neurons with the same input. Compare where each one spikes.</p>
@@ -125,7 +122,7 @@
 </main>
 <nav class="foot-nav">
 <a class="prev" href="bits.html"><span class="dir">Previous</span><span class="pg">E · Bit encoding</span></a>
-<a class="next" href="hardware.html"><span class="dir">Next</span><span class="pg">G · Fitting the chip</span></a>
+<a class="next" href="hardware.html"><span class="dir">Next</span><span class="pg">G · Fitting a network onto HiAER-Spike</span></a>
 </nav>
 <footer class="site-foot">
 <span>Documentation for <a href="https://github.com/purujain2006/configurable-snn-classifier">configurable-snn-classifier</a></span>

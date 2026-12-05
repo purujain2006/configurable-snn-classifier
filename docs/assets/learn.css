@@ -183,7 +183,7 @@ button.aka-name.on, button.aka-name:hover { background: var(--accent); color: va
   .mm-branch::before { left: -14px; top: 18px; height: 0; width: 14px; border-left: 0; border-top: 1px solid var(--line-strong); }
 }
 
-/* the problem-and-idea chain (why.html) */
+/* linked project rationale (why.html) */
 .chain { list-style: none; margin: 18px 0 8px; padding: 0; counter-reset: ch; }
 .chain li { counter-increment: ch; position: relative; margin: 0 0 14px; }
 .chain li + li::before { content: "↓"; position: absolute; left: 22px; top: -15px; font-family: var(--mono); font-size: 13px; color: var(--faint); line-height: 1; }
@@ -191,7 +191,7 @@ button.aka-name.on, button.aka-name:hover { background: var(--accent); color: va
 .chain a::before { content: counter(ch); position: absolute; left: 12px; top: 12px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); font-family: var(--mono); font-size: 12px; text-align: center; line-height: 22px; color: var(--text); }
 .chain a:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
 .chain .ch-p, .chain .ch-i { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; margin-right: 4px; }
-.chain .ch-p { color: var(--bad); }
+.chain .ch-p { color: var(--accent); }
 .chain .ch-i { color: var(--good); margin-left: 6px; }
 /* "why this exists" boxes inside sections */
 .why { max-width: 79ch; box-sizing: border-box; margin: 14px 0 20px; padding: 10px 14px; border-left: 3px solid var(--good); background: color-mix(in srgb, var(--good) 6%, transparent); font-size: 15.5px; color: var(--text-dim); line-height: 1.6; }
