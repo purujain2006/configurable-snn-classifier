@@ -47,7 +47,7 @@ search:
   # One frame cache per value, built before Ray starts (tens of minutes each,
   # once; 32 and 48 already exist from Search 05). Four values keep the block
   # at 96; five would round it up to 120.
-  T_choices: [32, 48, 64, 96]
+  T_choices: [32, 48, 64, 96, 120]
   target: 0.975          # published SNN accuracy on this task is 97-99%
   space: per_layer
   # Retrain the top 5 with 3 new seeds each, 80 epochs, no early stopping.
@@ -63,4 +63,4 @@ train:
   qat_schedule_epochs: 40
 
 objective:
-  mode: accuracy
+  mode: pareto
